@@ -15,7 +15,7 @@ const GAME_KEYS = new Set([
 
 declare global {
   interface Window {
-    __ml: {
+    __ml?: {
       renderLightingFrame(oil: number, drawScene: (context: CanvasRenderingContext2D) => void): void;
     };
   }
@@ -57,18 +57,20 @@ canvas.height = NATIVE_HEIGHT;
 context.imageSmoothingEnabled = false;
 const applyLighting = createLightingMask(context);
 
-window.__ml = {
-  renderLightingFrame(oil, drawScene) {
-    context.clearRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
-    context.save();
-    try {
-      drawScene(context);
-    } finally {
-      context.restore();
-    }
-    applyLighting(oil, NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2);
-  },
-};
+if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
+  window.__ml = {
+    renderLightingFrame(oil, drawScene) {
+      context.clearRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+      context.save();
+      try {
+        drawScene(context);
+      } finally {
+        context.restore();
+      }
+      applyLighting(oil, NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2);
+    },
+  };
+}
 
 function resizeCanvas(): void {
   const scale = Math.max(1, Math.floor(Math.min(
