@@ -51,7 +51,12 @@ export function applyHit(player: Player, damage: number): void {
 
 export function applyOilEvent(player: Player, source: OilSource): void {
   const amount = OIL_CHANGES[source];
-  if (source === 'enemy-contact' || source === 'enemy-projectile') {
+  if (
+    source === 'enemy-contact' ||
+    source === 'enemy-projectile' ||
+    source === 'boss-hit' ||
+    source === 'sporeling-burst'
+  ) {
     applyHit(player, -amount);
     return;
   }
