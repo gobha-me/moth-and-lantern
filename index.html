@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#10131a" />
+    <link rel="icon" href="data:," />
+    <title>Moth and Lantern</title>
+    <style>
+      :root { color-scheme: dark; background: #10131a; }
+      * { box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+      body { display: grid; place-items: center; }
+      #game-shell { position: relative; display: grid; place-items: center; width: 100vw; height: 100vh; }
+      canvas { display: block; image-rendering: pixelated; }
+      #ui-layer { position: absolute; inset: 0; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <main id="game-shell">
+      <canvas id="game-canvas" width="320" height="180" aria-label="Game world"></canvas>
+      <div id="ui-layer" aria-live="polite"></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
