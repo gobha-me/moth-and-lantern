@@ -1,10 +1,9 @@
 import { applyOilEvent } from './combat';
 import type { Player } from './player';
 
-// Temporary values until the flare's range, stagger, and knockback are tuned.
 export const FLARE_RADIUS = 48;
-export const FLARE_STAGGER_SECONDS = 0.35;
-const FLARE_KNOCKBACK_DISTANCE = 16;
+export const FLARE_STAGGER_SECONDS = 0.5;
+const FLARE_KNOCKBACK_DISTANCE = 24;
 
 interface Position {
   x: number;
@@ -15,20 +14,31 @@ interface FlareEnemy extends Position {
   staggerRemaining: number;
 }
 
+export interface SporeCloud extends Position {
+  kind: 'sporeling' | 'boss-volley';
+  lifetimeRemaining: number;
+  drain: number;
+}
+
 export function flare(
   player: Player,
   enemies: readonly FlareEnemy[],
-  sporeClouds: Position[],
+  sporeClouds: readonly SporeCloud[],
 ): void {
   if (player.runEnded) return;
 
   applyOilEvent(player, 'flare');
 
-  for (let i = sporeClouds.length - 1; i >= 0; i--) {
-    const cloud = sporeClouds[i];
-    if (Math.hypot(cloud.x - player.x, cloud.y - player.y) <= FLARE_RADIUS) {
-      sporeClouds.splice(i, 1);
-    }
+  for (const cloud of sporeClouds) {
+    const dx = cloud.x - player.x;
+    const dy = cloud.y - player.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > FLARE_RADIUS) continue;
+
+    const directionX = distance === 0 ? player.facingX : dx / distance;
+    const directionY = distance === 0 ? player.facingY : dy / distance;
+    cloud.x = player.x + directionX * FLARE_RADIUS;
+    cloud.y = player.y + directionY * FLARE_RADIUS;
   }
 
   for (const enemy of enemies) {
