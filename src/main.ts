@@ -15,7 +15,7 @@ const GAME_KEYS = new Set([
 
 declare global {
   interface Window {
-    __ml: {
+    __ml?: {
       renderLightingFrame(oil: number, drawScene: (context: CanvasRenderingContext2D) => void): void;
     };
   }
