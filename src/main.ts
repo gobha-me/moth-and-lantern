@@ -1,6 +1,16 @@
+import { SWING_ARC, swing } from './combat';
+import { readKeyboard } from './input';
+import { createPlayer, stepPlayer } from './player';
+
 const NATIVE_WIDTH = 320;
 const NATIVE_HEIGHT = 180;
 const FIXED_DT = 1 / 60;
+const PLAYER_RADIUS = 4;
+const PLAYER_MARGIN = 7;
+const SWING_FLASH_SECONDS = 0.12;
+const GAME_KEYS = new Set([
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space',
+]);
 
 function getCanvas(): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } {
   const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas');
@@ -11,6 +21,27 @@ function getCanvas(): { canvas: HTMLCanvasElement; context: CanvasRenderingConte
 }
 
 const { canvas, context } = getCanvas();
+const player = createPlayer(NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2);
+const heldKeys = new Set<string>();
+let dashRequested = false;
+let swingRequested = false;
+let swingFlash: { x: number; y: number; angle: number; remaining: number } | undefined;
+
+window.addEventListener('keydown', (event) => {
+  if (!GAME_KEYS.has(event.code)) return;
+  event.preventDefault();
+  heldKeys.add(event.code);
+  if (event.repeat) return;
+
+  if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') dashRequested = true;
+  if (event.code === 'Space') swingRequested = true;
+});
+window.addEventListener('keyup', (event) => heldKeys.delete(event.code));
+window.addEventListener('blur', () => {
+  heldKeys.clear();
+  dashRequested = false;
+  swingRequested = false;
+});
 
 canvas.width = NATIVE_WIDTH;
 canvas.height = NATIVE_HEIGHT;
@@ -25,13 +56,49 @@ function resizeCanvas(): void {
   canvas.style.height = `${NATIVE_HEIGHT * scale}px`;
 }
 
-function update(_dt: number): void {
-  // World updates will be added with gameplay.
+function update(dt: number): void {
+  stepPlayer(player, { ...readKeyboard(heldKeys), dash: dashRequested }, dt);
+  dashRequested = false;
+
+  player.x = Math.max(PLAYER_MARGIN, Math.min(NATIVE_WIDTH - PLAYER_MARGIN, player.x));
+  player.y = Math.max(PLAYER_MARGIN, Math.min(NATIVE_HEIGHT - PLAYER_MARGIN, player.y));
+
+  if (swingFlash) {
+    swingFlash.remaining -= dt;
+    if (swingFlash.remaining <= 0) swingFlash = undefined;
+  }
+  if (swingRequested) {
+    swing(player, []);
+    swingFlash = {
+      x: player.x,
+      y: player.y,
+      angle: Math.atan2(player.facingY, player.facingX),
+      remaining: SWING_FLASH_SECONDS,
+    };
+    swingRequested = false;
+  }
 }
 
 function render(): void {
   context.fillStyle = '#10131a';
   context.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+
+  if (swingFlash) {
+    const { x, y, angle } = swingFlash;
+    const { reach, halfAngle } = SWING_ARC;
+    context.beginPath();
+    context.arc(x, y, reach, angle - halfAngle, angle + halfAngle);
+    context.lineWidth = 2;
+    context.strokeStyle = '#ffb74d';
+    context.stroke();
+  }
+
+  const x = Math.round(player.x);
+  const y = Math.round(player.y);
+  context.fillStyle = player.dashRemaining > 0 ? '#9ee7ff' : '#e6ddcb';
+  context.fillRect(x - PLAYER_RADIUS, y - PLAYER_RADIUS, PLAYER_RADIUS * 2, PLAYER_RADIUS * 2);
+  context.fillStyle = '#ffb74d';
+  context.fillRect(x + Math.round(player.facingX * 6) - 1, y + Math.round(player.facingY * 6) - 1, 2, 2);
 }
 
 let previousTime = 0;
