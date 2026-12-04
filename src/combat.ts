@@ -38,7 +38,7 @@ export function swing(player: Player, enemies: readonly Enemy[]): void {
   }
 }
 
-function changeOil(player: Player, amount: number): void {
+export function changeOil(player: Player, amount: number): void {
   if (player.runEnded) return;
 
   player.oil = Math.max(0, Math.min(MAX_OIL, player.oil + amount));
