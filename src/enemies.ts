@@ -2,12 +2,12 @@ import { applyOilEvent, changeOil } from './combat';
 import type { SporeCloud } from './flare';
 import { lightRadiusForOil } from './lighting';
 import type { Player } from './player';
-import type { EnemyKind as RunEnemyKind } from './run';
+import type { EnemyKind } from './run';
 
-export type EnemyKind = Extract<RunEnemyKind, 'stinger' | 'sporeling'>;
+export type { EnemyKind } from './run';
 
 export interface EnemyTelegraph {
-  kind: 'lunge' | 'swell';
+  kind: 'lunge' | 'swell' | 'wake' | 'reach';
   remaining: number;
 }
 
@@ -18,6 +18,8 @@ export interface Enemy {
   health: number;
   staggerRemaining: number;
   telegraph: EnemyTelegraph | null;
+  lurewingPhase?: 'dormant' | 'waking' | 'diving';
+  latched?: boolean;
 }
 
 export interface PollenMote {
@@ -30,6 +32,8 @@ export interface EnemyState {
   pollen: PollenMote[];
   sporeClouds: SporeCloud[];
 }
+
+export type DewleechGlow = { x: number; y: number; radius: number };
 
 // Placeholder tuning. Distances are native pixels and durations are seconds.
 export const STINGER_TUNING = {
@@ -51,21 +55,123 @@ export const SPORELING_TUNING = {
   pollenCount: 1,
 } as const;
 
-const ENEMY_TUNING = { stinger: STINGER_TUNING, sporeling: SPORELING_TUNING };
+export const LUREWING_TUNING = {
+  diveSpeed: 120,
+  windupSeconds: 0.4,
+} as const;
+
+export const DEWLEECH_TUNING = {
+  speed: 24,
+  latchRadius: 10,
+  windupSeconds: 0.35,
+  glowRadius: 52,
+} as const;
+
+const ENEMY_TUNING = {
+  stinger: STINGER_TUNING,
+  sporeling: SPORELING_TUNING,
+  lurewing: { health: 15, pollenCount: 1 },
+  dewleech: { health: 10, pollenCount: 1 },
+};
+
+const DEWLEECH_DRAIN_PER_SECOND = 3;
 
 export function createEnemy(kind: EnemyKind, x: number, y: number): Enemy {
-  return { kind, x, y, health: ENEMY_TUNING[kind].health, staggerRemaining: 0, telegraph: null };
+  const enemy: Enemy = { kind, x, y, health: ENEMY_TUNING[kind].health, staggerRemaining: 0, telegraph: null };
+  if (kind === 'lurewing') enemy.lurewingPhase = 'dormant';
+  if (kind === 'dewleech') enemy.latched = false;
+  return enemy;
 }
 
-function stepLivingEnemy(player: Player, enemy: Enemy, dt: number): void {
-  const staggerTime = Math.min(enemy.staggerRemaining, dt);
-  enemy.staggerRemaining -= staggerTime;
-  const activeTime = dt - staggerTime;
-  if (activeTime <= 0) return;
+export function getDewleechGlow(player: Player, state: EnemyState): DewleechGlow | null {
+  if (state.enemies.some((enemy) => enemy.kind === 'dewleech' && enemy.health > 0 && enemy.latched)) {
+    return { x: player.x, y: player.y, radius: DEWLEECH_TUNING.glowRadius };
+  }
+  return null;
+}
 
+function moveTowardPlayer(player: Player, enemy: Enemy, maxTravel: number): void {
   const dx = player.x - enemy.x;
   const dy = player.y - enemy.y;
   const distance = Math.hypot(dx, dy);
+  if (distance === 0) return;
+
+  const travel = Math.min(distance, maxTravel);
+  enemy.x += (dx / distance) * travel;
+  enemy.y += (dy / distance) * travel;
+}
+
+function stepLurewing(player: Player, enemy: Enemy, dt: number): void {
+  if (enemy.telegraph?.kind === 'wake') {
+    const diveTime = dt - enemy.telegraph.remaining;
+    if (diveTime < 0) {
+      enemy.telegraph.remaining = -diveTime;
+      return;
+    }
+    enemy.telegraph = null;
+    enemy.lurewingPhase = 'diving';
+    dt = diveTime;
+  }
+
+  if (enemy.lurewingPhase === 'diving') {
+    moveTowardPlayer(player, enemy, LUREWING_TUNING.diveSpeed * dt);
+  } else if (Math.hypot(player.x - enemy.x, player.y - enemy.y) <= lightRadiusForOil(player.oil)) {
+    enemy.lurewingPhase = 'waking';
+    enemy.telegraph = { kind: 'wake', remaining: LUREWING_TUNING.windupSeconds };
+  }
+}
+
+function stepDewleech(player: Player, enemy: Enemy, dt: number): void {
+  if (!enemy.latched) {
+    const { speed, latchRadius, windupSeconds } = DEWLEECH_TUNING;
+    const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+    if (enemy.telegraph?.kind !== 'reach') {
+      if (distance > latchRadius) moveTowardPlayer(player, enemy, speed * dt);
+      if (Math.hypot(player.x - enemy.x, player.y - enemy.y) <= latchRadius) {
+        enemy.telegraph = { kind: 'reach', remaining: windupSeconds };
+      }
+      return;
+    }
+
+    const latchTime = dt - enemy.telegraph.remaining;
+    if (latchTime < 0) {
+      enemy.telegraph.remaining = -latchTime;
+      return;
+    }
+    enemy.telegraph = null;
+    if (distance > latchRadius || player.dashRemaining > 0) return;
+
+    enemy.latched = true;
+    dt = latchTime;
+  }
+
+  enemy.x = player.x;
+  enemy.y = player.y;
+  if (dt > 0) changeOil(player, -DEWLEECH_DRAIN_PER_SECOND * dt);
+}
+
+function stepLivingEnemy(player: Player, enemy: Enemy, dt: number): void {
+  const wasStaggered = enemy.staggerRemaining > 0;
+  const staggerTime = Math.min(enemy.staggerRemaining, dt);
+  enemy.staggerRemaining -= staggerTime;
+  if (enemy.kind === 'dewleech' && enemy.latched && (player.dashRemaining > 0 || wasStaggered)) {
+    enemy.latched = false;
+    return;
+  }
+
+  const activeTime = dt - staggerTime;
+  if (activeTime <= 0) return;
+
+  if (enemy.kind === 'lurewing') {
+    stepLurewing(player, enemy, activeTime);
+    return;
+  }
+  if (enemy.kind === 'dewleech') {
+    stepDewleech(player, enemy, activeTime);
+    return;
+  }
+
+  const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
   if (enemy.telegraph?.kind === 'lunge') {
     enemy.telegraph.remaining = Math.max(0, enemy.telegraph.remaining - activeTime);
     if (enemy.telegraph.remaining === 0) {
@@ -76,10 +182,8 @@ function stepLivingEnemy(player: Player, enemy: Enemy, dt: number): void {
   }
 
   const isStinger = enemy.kind === 'stinger';
-  if (distance > 0 && (!isStinger || distance > STINGER_TUNING.meleeRadius)) {
-    const travel = Math.min(distance, ENEMY_TUNING[enemy.kind].speed * activeTime);
-    enemy.x += (dx / distance) * travel;
-    enemy.y += (dy / distance) * travel;
+  if (!isStinger || distance > STINGER_TUNING.meleeRadius) {
+    moveTowardPlayer(player, enemy, ENEMY_TUNING[enemy.kind].speed * activeTime);
   }
 
   if (isStinger && Math.hypot(player.x - enemy.x, player.y - enemy.y) <= STINGER_TUNING.meleeRadius) {
