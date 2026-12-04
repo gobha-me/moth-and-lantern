@@ -1,4 +1,5 @@
 import { SWING_ARC, swing } from './combat';
+import { flare } from './flare';
 import { readKeyboard } from './input';
 import { createLightingMask } from './lighting';
 import { createPlayer, stepPlayer } from './player';
@@ -10,12 +11,13 @@ const PLAYER_RADIUS = 4;
 const PLAYER_MARGIN = 7;
 const SWING_FLASH_SECONDS = 0.12;
 const GAME_KEYS = new Set([
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyE',
 ]);
 
 declare global {
   interface Window {
     __ml?: {
+      getOil(): number;
       renderLightingFrame(oil: number, drawScene: (context: CanvasRenderingContext2D) => void): void;
     };
   }
@@ -44,6 +46,7 @@ window.addEventListener('keydown', (event) => {
 
   if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') dashRequested = true;
   if (event.code === 'Space') swingRequested = true;
+  if (event.code === 'KeyE') flare(player, [], []);
 });
 window.addEventListener('keyup', (event) => heldKeys.delete(event.code));
 window.addEventListener('blur', () => {
@@ -59,6 +62,7 @@ const applyLighting = createLightingMask(context);
 
 if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
   window.__ml = {
+    getOil: () => player.oil,
     renderLightingFrame(oil, drawScene) {
       context.clearRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
       context.save();
