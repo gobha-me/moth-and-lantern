@@ -57,6 +57,7 @@ So a big radius is safe against ordinary enemies and dangerous against light-hun
 - **Floor graph (Decision · Arete · 2026-12-04 10:10 ET · Slay the Spire / FTL map structure; Burgun, meaningful decisions · reason: one fork then forced merges is a single decision per floor, a near false choice):** each floor has **at least 2 choice points**, each offering 2–3 exits, before the final merge. A route visits 4–5 rooms of the floor's 6–8, then the shrine. **Neither count includes the shrine** (Decision · Arete · 2026-12-04 10:20 ET · §3 timing, about 3 min per floor at roughly 35–45 s per room · reason: 4–5 rooms fill the floor's time budget; 6–8 leaves enough unvisited rooms for two real forks). 6–8 replaces the earlier 5–7.
 - **Hazard rooms (Decision · Arete · 2026-12-04 10:10 ET · Schell, risk/reward lens · reason: the risk must be the player's choice):** a hazard room is an **optional shorter route**: taking it skips one room on the way to the shrine at the price of hazard drain. It is in MVP scope, and it never sits on the only path.
 - **Shrine placement (Decision · Arete · 2026-12-04 10:10 ET · §2 spend-or-bank needs every run to reach it · reason: the shrine is the floor's one guaranteed decision):** the shrine is **always the floor's terminal room**, every route passes through it, and its exit leads to the next floor (on floor 3, to the Warden).
+- **Last merge (Decision · Arete · 2026-12-04 10:45 ET · same sources as the floor graph · reason: a separate merge room is a forced room with no choice):** the shrine itself may be the final merge point. A separate merge room before it is not required.
 - **Timing:** about 1.5–2 min per floor-room-cluster, about 3 min per floor, about 2 min for the boss. **Target 8–12 min per run**, and first runs shorter because deaths come early. **30 minutes = about 3–4 runs.** Deaths are expected and are part of the content.
 - **Seed:** shown on the title and the run summary, and typeable to replay. Same seed = same room graph, enemy placement, shrine offers and dewdrop locations. A random seed button is the default.
 - **Difficulty curve:**
@@ -74,6 +75,13 @@ So a big radius is safe against ordinary enemies and dangerous against light-hun
 | **Lurewing** (firefly-moth) | **Dormant in gloom, wakes and dives at the player when inside the light radius** | Shrink your presence: stand off and let it sleep, kill it fast with a flare, or accept the risk of a big radius. Punishes "always bright". |
 | **Dewleech** | Slow; **latches on and drinks oil** (−3/s) until shaken off by a dash or flare; while latched it **glows**, briefly lighting the area around you | Is borrowed light worth the drain? Dash out (tempo) or flare (oil)? Punishes standing still. |
 | **Moonflower Warden** (boss) | See §3 | Bright means safe and can't hurt it; dim means vulnerable and can hurt it. |
+
+**Flare (Decision · Arete · 2026-12-04 10:45 ET · Schell, lens of feedback; Burgun, meaningful decisions · reason: the flare is a panic button paid in oil, so it must clearly buy space and a free follow-up hit, but never erase a threat for free).** Starting values to tune:
+- **Radius:** about 27% of the screen's short side (48 px at a 180 px short side), between the light floor (18%) and full light (38%), so the burst is always visible even when dim.
+- **Stagger:** 0.5 s, long enough to follow with one lantern swing.
+- **Knockback:** 24 px for enemies. Spore clouds are pushed to the flare's edge.
+- **Key:** E on keyboard (next to WASD), right shoulder on a gamepad. No cooldown; the −8 oil cost is the limiter.
+- **Spore clouds are pushed, not cleared:** a flared cloud moves out and keeps its remaining lifetime and its drain. Clearing would make the flare strictly better than spacing and remove the "oil against oil" choice. Boss spore volleys follow the same rule.
 
 ## 5. Relics: 10, each one changes a decision {#ml.relics}
 
