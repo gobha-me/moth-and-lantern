@@ -18,8 +18,8 @@
  * to seed the existing mulberry32 in src/random.ts. The hash algorithm is open.
  * All generated data must replay from the seed, including list order.
  *
- * The three floors are in progression order, with 5–7 rooms each, distinct
- * start/end rooms, one shrine, and more combat rooms than any other type.
+ * The three floors are in progression order, with 6–8 rooms each plus a
+ * terminal shrine, distinct start/end rooms, and combat as the most common type.
  * Combat rooms contain enemy spawns. The floor 1 pool is Stingers and
  * Sporelings, floor 2 adds Lurewings, and floor 3 adds Dewleeches. The new
  * kinds on each floor and mixed groups on floor 3 appear across seeds.
@@ -57,16 +57,19 @@ const SEEDS = Array.from({ length: 200 }, (_, index) => {
   return `${prefix}-${suffix}`;
 });
 
-function* permutations<T>(items: readonly T[]): Generator<T[]> {
+type LayoutRoom = { room: Room; group: string };
+
+function* roomOrderings(items: readonly LayoutRoom[]): Generator<Room[]> {
   if (items.length === 0) {
     yield [];
     return;
   }
 
   for (const [index, item] of items.entries()) {
+    if (item.group !== items[0].group) break;
     const remaining = [...items.slice(0, index), ...items.slice(index + 1)];
-    for (const tail of permutations(remaining)) {
-      yield [item, ...tail];
+    for (const tail of roomOrderings(remaining)) {
+      yield [item.room, ...tail];
     }
   }
 }
@@ -74,16 +77,19 @@ function* permutations<T>(items: readonly T[]): Generator<T[]> {
 function floorLayoutKey(floor: Floor): string {
   const start = floor.rooms.find((room) => room.id === floor.startRoomId);
   const end = floor.rooms.find((room) => room.id === floor.endRoomId);
-  if (!start || !end || start === end || floor.rooms.length > 7) {
-    throw new Error('Layout comparison requires distinct start and end rooms and at most seven rooms');
+  if (!start || !end || start === end || floor.rooms.length > 9) {
+    throw new Error('Layout comparison requires distinct start and end rooms and at most nine rooms');
   }
 
-  const interior = floor.rooms.filter((room) => room !== start && room !== end);
+  // A room's type and adjacency from the fixed start survive any renaming.
+  // Assign labels in group order and permute only within each group.
+  const interior = floor.rooms
+    .filter((room) => room !== start && room !== end)
+    .map((room) => ({ room, group: `${room.type}:${start.exits.includes(room.id)}` }))
+    .sort((left, right) => left.group.localeCompare(right.group));
   let smallest: string | undefined;
 
-  // Start and end have fixed roles. Label the other rooms in every possible
-  // order so that renamed rooms and shuffled arrays produce the same key.
-  for (const ordering of permutations(interior)) {
+  for (const ordering of roomOrderings(interior)) {
     const rooms = [start, ...ordering, end];
     const labels = new Map(rooms.map((room, index) => [room.id, index]));
     const key = JSON.stringify(rooms.map((room) => [
@@ -120,7 +126,7 @@ describe('seeded run generation', () => {
     expect(layouts.size).toBeGreaterThanOrEqual(Math.ceil(SEEDS.length * 0.9));
   });
 
-  it('builds three floors of five to seven rooms with one shrine and combat as the most common type', () => {
+  it('builds three floors of six to eight rooms plus a shrine with combat as the most common type', () => {
     const seenTypes = new Set<Room['type']>();
 
     for (const seed of SEEDS) {
@@ -129,8 +135,8 @@ describe('seeded run generation', () => {
 
       for (const [index, floor] of floors.entries()) {
         const context = `${seed}, floor ${index + 1}`;
-        expect(floor.rooms.length, context).toBeGreaterThanOrEqual(5);
-        expect(floor.rooms.length, context).toBeLessThanOrEqual(7);
+        expect(floor.rooms.length, context).toBeGreaterThanOrEqual(7);
+        expect(floor.rooms.length, context).toBeLessThanOrEqual(9);
         expect(floor.startRoomId, context).not.toBe(floor.endRoomId);
         const ids = floor.rooms.map((room) => room.id);
         expect(ids, context).toContain(floor.startRoomId);
@@ -160,11 +166,17 @@ describe('seeded run generation', () => {
       for (const [index, floor] of floors.entries()) {
         for (const room of floor.rooms) {
           const context = `${seed}, floor ${index + 1}, room ${room.id}`;
-          if (room.type === 'combat') expect(room.enemies.length, context).toBeGreaterThan(0);
-          if (room.type === 'quiet') expect(room.dewdrops, context).toHaveLength(1);
+          if (room.type === 'combat') {
+            expect(room.enemies.length, context).toBeGreaterThan(0);
+          } else {
+            expect(room.enemies, context).toHaveLength(0);
+          }
+          expect(room.dewdrops, context).toHaveLength(room.type === 'quiet' ? 1 : 0);
           if (room.type === 'shrine') {
             expect(room.shrineOffers.length, context).toBeGreaterThan(0);
             for (const offer of room.shrineOffers) expect(offer, context).toMatch(/\S/);
+          } else {
+            expect(room.shrineOffers, context).toHaveLength(0);
           }
 
           for (const enemy of room.enemies) {

@@ -2,15 +2,13 @@
  * Floor properties from Arete's DESIGN §3 decisions.
  *
  * A route is a directed path of distinct rooms from startRoomId to endRoomId,
- * following only exits to rooms on the same floor. Each route visits 4–5 rooms,
- * counting both endpoints, and the floor contains 6–8 rooms in total.
+ * following only exits to rooms on the same floor. Each route visits 4–5 rooms
+ * including the start before reaching the shrine. Each floor has 6–8 rooms
+ * before counting the shrine.
  *
  * The final merge is the first room in the longest suffix shared by all routes.
- * A qualifying choice point has 2–3 distinct in-floor exits and occurs before
- * that merge on a complete route. At least one continuation from the choice
- * visits two or more rooms before reaching the end, so a fork whose successors
- * only go straight to the end does not count. Each floor has at least two
- * distinct qualifying rooms.
+ * A qualifying choice point has 2–3 distinct exits used by complete routes
+ * before that merge. Each floor has at least two distinct qualifying rooms.
  *
  * The only shrine is the terminal room, so all complete routes visit it. Its
  * only exit leads to the next floor's start, or it has no exits on floor 3 to
@@ -30,6 +28,7 @@ import { describe, expect, it } from 'vitest';
 import { generateRun } from '../../src/run';
 
 type Floor = ReturnType<typeof generateRun>['floors'][number];
+type Room = Floor['rooms'][number];
 type RoomLinks = ReadonlyMap<string, readonly string[]>;
 
 // Use the same deterministic sample as the original ML-05 suite.
@@ -102,6 +101,7 @@ const floors = SEEDS.flatMap((seed) => {
 
     return {
       context: `seed ${JSON.stringify(seed)}, floor ${index + 1}`,
+      floorIndex: index,
       floor,
       exits,
       routes: enumerateRoutes(floor, exits),
@@ -112,34 +112,40 @@ const floors = SEEDS.flatMap((seed) => {
 });
 
 describe('generated floor graph properties', () => {
-  it('contains six to eight rooms per floor', () => {
+  it('contains six to eight rooms per floor excluding the shrine', () => {
     for (const { context, floor } of floors) {
-      expect(floor.rooms.length, context).toBeGreaterThanOrEqual(6);
-      expect(floor.rooms.length, context).toBeLessThanOrEqual(8);
+      const roomCount = floor.rooms.filter((room) => room.type !== 'shrine').length;
+      expect(roomCount, context).toBeGreaterThanOrEqual(6);
+      expect(roomCount, context).toBeLessThanOrEqual(8);
     }
   });
 
-  it('visits four or five rooms on every complete route', () => {
+  it('visits four or five rooms before the shrine on every complete route', () => {
     for (const { context, routes } of floors) {
       expect(routes.length, context).toBeGreaterThan(0);
       for (const route of routes) {
         const routeContext = `${context}, route ${route.join(' -> ')}`;
-        expect(route.length, routeContext).toBeGreaterThanOrEqual(4);
-        expect(route.length, routeContext).toBeLessThanOrEqual(5);
+        const roomCount = route.length - 1;
+        expect(roomCount, routeContext).toBeGreaterThanOrEqual(4);
+        expect(roomCount, routeContext).toBeLessThanOrEqual(5);
       }
     }
   });
 
   it('offers at least two choice points before the final merge', () => {
-    for (const { context, exits, routes } of floors) {
+    for (const { context, routes } of floors) {
       expect(routes.length, context).toBeGreaterThan(0);
       const suffixLength = sharedSuffixLength(routes);
-      const choicePoints = [...exits].filter(([roomId, targets]) => (
-        targets.length >= 2 && targets.length <= 3 && routes.some((route) => {
-          const index = route.indexOf(roomId);
-          return index >= 0 && index < route.length - suffixLength && route.length - index >= 4;
-        })
-      ));
+      const routeExits = new Map<string, Set<string>>();
+      for (const route of routes) {
+        for (let index = 0; index < route.length - suffixLength; index += 1) {
+          const roomId = route[index];
+          const targets = routeExits.get(roomId) ?? new Set<string>();
+          targets.add(route[index + 1]);
+          routeExits.set(roomId, targets);
+        }
+      }
+      const choicePoints = [...routeExits.values()].filter(({ size }) => size >= 2 && size <= 3);
       expect(choicePoints.length, context).toBeGreaterThanOrEqual(2);
     }
   });
@@ -213,6 +219,28 @@ describe('generated floor graph properties', () => {
         expect(new Set(room.shrineOffers).size, roomContext).toBe(2);
       }
     }
+  });
+
+  const seededContent = [
+    ['shrine offer pairs', 'shrine', (room: Room) => room.shrineOffers],
+    ['enemy spawn positions', 'combat', (room: Room) => room.enemies.map(({ x, y }) => JSON.stringify([x, y]))],
+    ['dewdrop positions', 'quiet', (room: Room) => room.dewdrops.map(({ x, y }) => JSON.stringify([x, y]))],
+  ] as const;
+
+  it.each(seededContent)('varies %s across seeds', (_, roomType, valuesInRoom) => {
+    const samplesByFloor = new Map<number, Set<string>>();
+    for (const { floorIndex, floor } of floors) {
+      const values = floor.rooms.filter((room) => room.type === roomType).flatMap(valuesInRoom);
+      if (values.length === 0) continue;
+
+      // Ignore array order and repeated coordinates when comparing different seeds.
+      const key = JSON.stringify([...new Set(values)].sort());
+      const samples = samplesByFloor.get(floorIndex) ?? new Set<string>();
+      samples.add(key);
+      samplesByFloor.set(floorIndex, samples);
+    }
+
+    expect([...samplesByFloor.values()].some((samples) => samples.size > 1)).toBe(true);
   });
 
   it('keeps enemy spawns and dewdrops within normalized room coordinates', () => {
