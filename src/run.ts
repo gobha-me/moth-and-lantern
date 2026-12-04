@@ -41,6 +41,12 @@ const SHRINE_OFFER_IDS = [
   'relic-placeholder-3',
   'relic-placeholder-4',
 ];
+const EXTRA_ROOM_PATHS = [
+  null,
+  ['fork', 'approach'],
+  ['start', 'approach'],
+  ['start', 'bypass'],
+] as const;
 
 function hashSeed(seed: string): number {
   // FNV-1a over the string's UTF-16 code units.
@@ -65,16 +71,15 @@ function connectRooms(from: Room, to: Room): void {
 }
 
 function generateFloor(floorIndex: number, random: () => number): Floor {
-  const roomCount = 5 + randomIndex(random, 3);
-  const firstChoiceCount = 2 + randomIndex(random, 2);
-  const roomTypes: RoomType[] = ['combat', 'hazard', 'shrine', 'quiet'];
-  while (roomTypes.length < roomCount) roomTypes.push('combat');
-
-  // Keep the entrance combat and shuffle the remaining room types.
-  for (let index = roomTypes.length - 1; index > 1; index -= 1) {
-    const swapIndex = 1 + randomIndex(random, index);
-    [roomTypes[index], roomTypes[swapIndex]] = [roomTypes[swapIndex], roomTypes[index]];
+  const extraRoomPath = EXTRA_ROOM_PATHS[randomIndex(random, EXTRA_ROOM_PATHS.length)];
+  const roomTypes: RoomType[] = ['combat', 'combat', 'hazard', 'combat', 'combat'];
+  const quietCandidates = [1, 3, 4];
+  if (extraRoomPath) {
+    quietCandidates.push(roomTypes.length);
+    roomTypes.push('combat');
   }
+  roomTypes[quietCandidates[randomIndex(random, quietCandidates.length)]] = 'quiet';
+  roomTypes.push('shrine');
 
   const rooms = roomTypes.map((type, index): Room => {
     const room: Room = {
@@ -105,16 +110,23 @@ function generateFloor(floorIndex: number, random: () => number): Floor {
     return room;
   });
 
-  const start = rooms[0];
+  const [start, fork, hazard, bypass, approach] = rooms;
   const end = rooms[rooms.length - 1];
-  const firstChoices = rooms.slice(1, 1 + firstChoiceCount);
-  const laterChoices = rooms.slice(1 + firstChoiceCount, -1);
-  // Paths advance through each set of choices before converging at the end.
-  const layers = [[start], firstChoices, laterChoices, [end]].filter((layer) => layer.length > 0);
-  for (let index = 1; index < layers.length; index += 1) {
-    for (const from of layers[index - 1]) {
-      for (const to of layers[index]) connectRooms(from, to);
-    }
+  connectRooms(start, fork);
+  connectRooms(start, bypass);
+  // The fork can reach the shrine through one hazard or two safe rooms.
+  connectRooms(fork, hazard);
+  connectRooms(fork, bypass);
+  connectRooms(hazard, end);
+  connectRooms(bypass, approach);
+  connectRooms(approach, end);
+
+  if (extraRoomPath) {
+    const [from, to] = extraRoomPath;
+    const junctions = { start, fork, bypass, approach };
+    const extraRoom = rooms[rooms.length - 2];
+    connectRooms(junctions[from], extraRoom);
+    connectRooms(extraRoom, junctions[to]);
   }
 
   return { startRoomId: start.id, endRoomId: end.id, rooms };
