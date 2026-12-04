@@ -4,7 +4,7 @@ const NATIVE_SHORT_SIDE = 180;
 const FLOOR_OIL = 35;
 const FLOOR_RADIUS = NATIVE_SHORT_SIDE * 0.18;
 const FULL_RADIUS = NATIVE_SHORT_SIDE * 0.38;
-const AMBIENT_MASK = 'rgba(13, 20, 36, 0.89)';
+const AMBIENT_MASK = 'rgba(29, 42, 53, 0.93)';
 const FALLOFF_BANDS = [
   { offset: 8, opacity: 0.35 },
   { offset: 4, opacity: 0.55 },
@@ -43,6 +43,10 @@ export function createLightingMask(scene: CanvasRenderingContext2D) {
       context.fill();
     }
 
+    // Dim bright pixels toward the ambient blue while preserving darker silhouette detail.
+    scene.save();
+    scene.globalCompositeOperation = 'darken';
     scene.drawImage(mask, 0, 0);
+    scene.restore();
   };
 }
