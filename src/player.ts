@@ -1,13 +1,14 @@
 const WALK_SPEED = 75;
 const DASH_SPEED = 220;
-const STARTING_OIL = 100;
 
+export const MAX_OIL = 100;
 export const DASH_IFRAME_SECONDS = 0.18;
 
 export interface Player {
   x: number;
   y: number;
   oil: number;
+  runEnded: boolean;
   facingX: number;
   facingY: number;
   dashRemaining: number;
@@ -20,10 +21,12 @@ interface PlayerInput {
 }
 
 export function createPlayer(x: number, y: number): Player {
-  return { x, y, oil: STARTING_OIL, facingX: 1, facingY: 0, dashRemaining: 0 };
+  return { x, y, oil: MAX_OIL, runEnded: false, facingX: 1, facingY: 0, dashRemaining: 0 };
 }
 
 export function stepPlayer(player: Player, { moveX, moveY, dash }: PlayerInput, dt: number): void {
+  if (player.runEnded) return;
+
   const length = Math.hypot(moveX, moveY);
   const directionX = length > 0 ? moveX / length : player.facingX;
   const directionY = length > 0 ? moveY / length : player.facingY;

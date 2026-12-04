@@ -57,6 +57,8 @@ function resizeCanvas(): void {
 }
 
 function update(dt: number): void {
+  if (player.runEnded) return;
+
   stepPlayer(player, { ...readKeyboard(heldKeys), dash: dashRequested }, dt);
   dashRequested = false;
 
