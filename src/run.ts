@@ -43,9 +43,9 @@ const SHRINE_OFFER_IDS = [
 ];
 const EXTRA_ROOM_PATHS = [
   null,
+  ['start', 'fork'],
   ['fork', 'approach'],
-  ['start', 'approach'],
-  ['start', 'bypass'],
+  ['bypass', 'end'],
 ] as const;
 
 function hashSeed(seed: string): number {
@@ -72,8 +72,8 @@ function connectRooms(from: Room, to: Room): void {
 
 function generateFloor(floorIndex: number, random: () => number): Floor {
   const extraRoomPath = EXTRA_ROOM_PATHS[randomIndex(random, EXTRA_ROOM_PATHS.length)];
-  const roomTypes: RoomType[] = ['combat', 'combat', 'hazard', 'combat', 'combat'];
-  const quietCandidates = [1, 3, 4];
+  const roomTypes: RoomType[] = ['combat', 'combat', 'hazard', 'combat', 'combat', 'combat', 'combat'];
+  const quietCandidates = [1, 3, 4, 5, 6];
   if (extraRoomPath) {
     quietCandidates.push(roomTypes.length);
     roomTypes.push('combat');
@@ -110,10 +110,13 @@ function generateFloor(floorIndex: number, random: () => number): Floor {
     return room;
   });
 
-  const [start, fork, hazard, bypass, approach] = rooms;
+  const [start, fork, hazard, bypass, approach, firstEntrance, secondEntrance] = rooms;
   const end = rooms[rooms.length - 1];
-  connectRooms(start, fork);
-  connectRooms(start, bypass);
+  for (const entrance of [firstEntrance, secondEntrance]) {
+    connectRooms(start, entrance);
+    connectRooms(entrance, fork);
+  }
+
   // The fork can reach the shrine through one hazard or two safe rooms.
   connectRooms(fork, hazard);
   connectRooms(fork, bypass);
@@ -121,9 +124,10 @@ function generateFloor(floorIndex: number, random: () => number): Floor {
   connectRooms(bypass, approach);
   connectRooms(approach, end);
 
+  // An extra room runs parallel to an entrance or one room on the safe bypass.
   if (extraRoomPath) {
     const [from, to] = extraRoomPath;
-    const junctions = { start, fork, bypass, approach };
+    const junctions = { start, fork, bypass, approach, end };
     const extraRoom = rooms[rooms.length - 2];
     connectRooms(junctions[from], extraRoom);
     connectRooms(extraRoom, junctions[to]);
