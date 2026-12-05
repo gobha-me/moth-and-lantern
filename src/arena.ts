@@ -1,12 +1,15 @@
-import { swing } from './combat';
+import { applyOilEvent, swing } from './combat';
 import { collectPollen, createEnemy, stepEnemies, stepSporeClouds, type EnemyState } from './enemies';
 import { flare } from './flare';
+import { stepRoomRelicEffects, type Point } from './relics';
 import type { Player } from './player';
 import type { Room, Run } from './run';
 
 // Placeholder layout in native pixels; spawn coordinates use the full playfield.
 const PLACEHOLDER_SPAWN_SCALE = { x: 320, y: 180 };
 const PLACEHOLDER_EXIT_LAYOUT = { x: 270, centerY: 90, spacing: 45, radius: 12 };
+
+export const PLACEHOLDER_DEWDROP_PICKUP_RADIUS = 6;
 
 export interface ArenaExit {
   destinationRoomId: string | null;
@@ -18,6 +21,7 @@ export interface ArenaExit {
 export interface Arena extends EnemyState {
   roomId: string;
   exits: ArenaExit[];
+  dewdrops: Point[];
 }
 
 export function createArena(room: Room): Arena {
@@ -27,6 +31,7 @@ export function createArena(room: Room): Arena {
     enemies: room.enemies.map(({ kind, x, y }) =>
       createEnemy(kind, x * PLACEHOLDER_SPAWN_SCALE.x, y * PLACEHOLDER_SPAWN_SCALE.y)),
     pollen: [],
+    dewdrops: room.dewdrops.map(({ x, y }) => ({ x: x * PLACEHOLDER_SPAWN_SCALE.x, y: y * PLACEHOLDER_SPAWN_SCALE.y })),
     sporeClouds: [],
     exits: destinations.map((destinationRoomId, index) => ({
       destinationRoomId,
@@ -41,9 +46,17 @@ export function stepArena(player: Player, arena: Arena, dt: number): void {
   if (player.runEnded) return;
   // Existing clouds age first; newly spawned death clouds begin draining next tick.
   stepSporeClouds(player, arena.sporeClouds, dt);
+  stepRoomRelicEffects(player, arena.enemies, dt);
   stepEnemies(player, arena, dt);
   // Reuses the oil event and light radius rules in the existing pickup helper.
   collectPollen(player, arena.pollen);
+  for (let i = arena.dewdrops.length - 1; i >= 0; i--) {
+    const drop = arena.dewdrops[i];
+    if (!player.runEnded && Math.hypot(player.x - drop.x, player.y - drop.y) <= PLACEHOLDER_DEWDROP_PICKUP_RADIUS) {
+      applyOilEvent(player, 'dewdrop');
+      arena.dewdrops.splice(i, 1);
+    }
+  }
 }
 
 export function swingArena(player: Player, arena: Arena): void {

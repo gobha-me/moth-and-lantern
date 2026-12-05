@@ -1,7 +1,22 @@
 import type { Player } from './player';
-import { extraHitDrain, oilCap, outgoingDamageMultiplier } from './relics';
+import {
+  dewdropRestore, extraFlareCost, extraHitDrain, extraSwingRecovery, getRelicState,
+  oilCap, outgoingDamageMultiplier, petalShieldCharges, storeReservoirOil, swingReachMultiplier,
+} from './relics';
 
 export const SWING_ARC = { reach: 26, halfAngle: Math.PI / 3 } as const;
+
+// Unspecified base recovery: preserve ungated ordinary swings.
+const PLACEHOLDER_BASE_SWING_RECOVERY = 0;
+export function swingRecoverySeconds(held: readonly string[]): number {
+  return PLACEHOLDER_BASE_SWING_RECOVERY + extraSwingRecovery(held);
+}
+
+// Unspecified reservoir deposit and shield edge-case policies.
+const PLACEHOLDER_RESERVOIR_OVERFLOW_SOURCES: readonly OilSource[] = ['pollen', 'dewdrop'];
+function placeholderShieldStorageDebit(stored: number, drain: number): number {
+  return Math.min(stored, drain);
+}
 
 const SWING_DAMAGE = 10;
 const SWING_COSINE = Math.cos(SWING_ARC.halfAngle);
@@ -33,14 +48,19 @@ interface Enemy {
 }
 
 export function swing(player: Player, enemies: readonly Enemy[]): void {
-  const damage = SWING_DAMAGE * outgoingDamageMultiplier(player.relics ?? [], player.oil);
+  const state = getRelicState(player);
+  if (player.runEnded || state.swingRecoveryRemaining > 0) return;
+  const held = player.relics ?? [];
+  state.swingRecoveryRemaining = swingRecoverySeconds(held);
+  const reach = SWING_ARC.reach * swingReachMultiplier(held);
+  const damage = SWING_DAMAGE * outgoingDamageMultiplier(held, player.oil);
   for (const enemy of enemies) {
     const dx = enemy.x - player.x;
     const dy = enemy.y - player.y;
     const distance = Math.hypot(dx, dy);
     const forward = dx * player.facingX + dy * player.facingY;
 
-    if (distance <= SWING_ARC.reach && forward >= distance * SWING_COSINE) {
+    if (distance <= reach && forward >= distance * SWING_COSINE) {
       enemy.health -= damage;
     }
   }
@@ -54,15 +74,33 @@ export function changeOil(player: Player, amount: number): void {
 }
 
 export function applyHit(player: Player, damage: number): void {
-  if (player.dashRemaining === 0) changeOil(player, -damage - extraHitDrain(player.relics ?? []));
+  if (player.runEnded || player.dashRemaining > 0) return;
+  const held = player.relics ?? [];
+  const state = getRelicState(player);
+  const drain = damage + extraHitDrain(held);
+  if (drain > 0 && petalShieldCharges(held) && !state.petalShieldUsed) {
+    state.petalShieldUsed = true;
+    // Placeholder: all existing discrete hits qualify; insufficient storage
+    // pays what it can, and the shield absorbs the remainder.
+    state.storedOil -= placeholderShieldStorageDebit(state.storedOil, drain);
+    return;
+  }
+  changeOil(player, -drain);
 }
 
 export function applyOilEvent(player: Player, source: OilSource): void {
-  const amount = OIL_CHANGES[source];
+  const held = player.relics ?? [];
+  const amount = source === 'dewdrop' ? dewdropRestore(held)
+    : source === 'flare' ? OIL_CHANGES.flare - extraFlareCost(held)
+    : OIL_CHANGES[source];
   if (PLACEHOLDER_GLASS_WICK_HIT_SOURCES.includes(source)) {
     applyHit(player, -amount);
     return;
   }
 
+  // Placeholder deposit rule: only otherwise-wasted pickup oil is banked.
+  if (PLACEHOLDER_RESERVOIR_OVERFLOW_SOURCES.includes(source)) {
+    storeReservoirOil(player, Math.max(0, player.oil + amount - oilCap(held)));
+  }
   changeOil(player, amount);
 }

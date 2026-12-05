@@ -1,6 +1,7 @@
 import { applyOilEvent, changeOil, swing } from './combat';
 import type { SporeCloud } from './flare';
 import { effectiveLightRadius } from './lighting';
+import { stepRoomRelicEffects } from './relics';
 import type { Player } from './player';
 
 export interface Warden {
@@ -97,6 +98,9 @@ function stepClouds(player: Player, clouds: SporeCloud[], dt: number, dim: boole
 
 export function stepWarden(player: Player, warden: Warden, dt: number): void {
   if (dt <= 0 || getWardenOutcome(player, warden) !== 'fighting') return;
+  // Preserve closed-petal immunity while advancing room-local effects.
+  stepRoomRelicEffects(player, getWardenPetals(player) === 'open' ? [warden] : [], dt);
+  if (getWardenOutcome(player, warden) !== 'fighting') return;
   if (getWardenPetals(player) === 'closed') {
     volleys.delete(warden);
     stepClouds(player, warden.sporeClouds, dt, false);

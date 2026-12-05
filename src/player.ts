@@ -1,3 +1,6 @@
+import { changeOil } from './combat';
+import { createRelicState, dashOilCost, emberTrailSeconds, type RelicState } from './relics';
+
 const WALK_SPEED = 75;
 const DASH_SPEED = 220;
 
@@ -10,6 +13,7 @@ export interface Player {
   oil: number;
   // Live runs share this inventory with the run state; standalone players need no relics.
   relics?: readonly string[];
+  relicState: RelicState;
   runEnded: boolean;
   facingX: number;
   facingY: number;
@@ -23,11 +27,16 @@ interface PlayerInput {
 }
 
 export function createPlayer(x: number, y: number): Player {
-  return { x, y, oil: MAX_OIL, runEnded: false, facingX: 1, facingY: 0, dashRemaining: 0 };
+  return { x, y, oil: MAX_OIL, relicState: createRelicState(), runEnded: false, facingX: 1, facingY: 0, dashRemaining: 0 };
 }
 
 export function stepPlayer(player: Player, { moveX, moveY, dash }: PlayerInput, dt: number): void {
   if (player.runEnded) return;
+
+  const state = player.relicState;
+  state.swingRecoveryRemaining = Math.max(0, state.swingRecoveryRemaining - dt);
+  if (state.swingRecoveryRemaining < 1e-9) state.swingRecoveryRemaining = 0;
+  const held = player.relics ?? [];
 
   const length = Math.hypot(moveX, moveY);
   const directionX = length > 0 ? moveX / length : player.facingX;
@@ -37,12 +46,20 @@ export function stepPlayer(player: Player, { moveX, moveY, dash }: PlayerInput, 
     player.facingX = directionX;
     player.facingY = directionY;
     player.dashRemaining = DASH_IFRAME_SECONDS;
+    const cost = dashOilCost(held);
+    if (cost) changeOil(player, -cost);
   }
 
   const dashTime = Math.min(dt, player.dashRemaining);
+  const from = { x: player.x, y: player.y };
   player.x += player.facingX * DASH_SPEED * dashTime;
   player.y += player.facingY * DASH_SPEED * dashTime;
   player.dashRemaining -= dashTime;
+  const lifetimeRemaining = emberTrailSeconds(held);
+  if (dashTime > 0 && lifetimeRemaining > 0) {
+    state.emberTrails = [...state.emberTrails,
+      { from, to: { x: player.x, y: player.y }, lifetimeRemaining }];
+  }
 
   const walkTime = dt - dashTime;
   if (walkTime > 0 && length > 0) {
