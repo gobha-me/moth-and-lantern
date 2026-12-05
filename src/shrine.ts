@@ -37,8 +37,13 @@ export interface ShrineState {
   resolved: boolean;
 }
 
-export function createShrine(room: Room, oil: number): ShrineState {
-  return { offers: [...room.shrineOffers], oil, relicId: null, resolved: false };
+export function createShrine(room: Room, oil: number, held: readonly string[] = []): ShrineState {
+  // Preserve the seeded ranks, not a new shuffle of the surviving candidates.
+  // Placeholder for an exhausted pool (unreachable in a normal run): show
+  // only eligible remaining cards, with no duplicate or unavailable relic.
+  const offers = [...new Set([...room.shrineOffers, ...(room.shrineOfferReserve ?? [])])]
+    .filter(id => !held.includes(id)).slice(0, 2);
+  return { offers, oil, relicId: null, resolved: false };
 }
 
 export function isShrineResolved(shrine: ShrineState): boolean {
@@ -57,8 +62,8 @@ export function brighten(shrine: ShrineState, cap = MAX_OIL): boolean {
   return true;
 }
 
-export function takeRelic(shrine: ShrineState, id: string): boolean {
-  if (isShrineResolved(shrine) || !shrine.offers.includes(id)) return false;
+export function takeRelic(shrine: ShrineState, id: string, held: readonly string[] = []): boolean {
+  if (isShrineResolved(shrine) || held.includes(id) || !shrine.offers.includes(id)) return false;
   shrine.relicId = id;
   shrine.resolved = true;
   return true;

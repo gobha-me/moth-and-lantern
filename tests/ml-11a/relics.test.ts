@@ -200,14 +200,19 @@ describe('Nightcloak gates', () => {
   });
 });
 
-describe('Steady Flame + Black Glass shrine warning', () => {
+describe('Steady Flame + Nightcloak shrine warning (#51)', () => {
   it.each([
-    ['steady-flame', 'black-glass'], ['black-glass', 'steady-flame'],
+    ['steady-flame', 'nightcloak'], ['nightcloak', 'steady-flame'],
   ])('warns on the %s / %s combination in either acquisition order', (held, offered) => {
-    expect(shrineWarning([held], offered)).toContain('Black Glass wants you dim');
+    expect(shrineWarning([held], offered)).toBe('Steady Flame keeps your light wide, so Nightcloak hides you less.');
     expect(shrineWarning(EMPTY, offered)).toBeNull();
     expect(shrineWarning([held], held)).toBeNull();
-    expect(shrineWarning([held], 'nightcloak')).toBeNull();
+    expect(shrineWarning([held], 'black-glass')).toBeNull();
     expect(shrineWarning(['glass-wick'], offered)).toBeNull();
   });
+  it.each([[STEADY, BLACK[0]], [BLACK, STEADY[0]]] as const)(
+    'does not warn for the former conflict %s / %s', (held, offered) => {
+      expect(shrineWarning(held, offered)).toBeNull();
+    },
+  );
 });

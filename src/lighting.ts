@@ -21,8 +21,8 @@ export function lightRadiusForOil(oil: number): number {
   return FLOOR_RADIUS + (FULL_RADIUS - FLOOR_RADIUS) * fraction;
 }
 
-// Placeholder stacking order: multiply the ordinary radius, then enforce the
-// raised floor. All radius-dependent gameplay uses this same effective radius.
+// Multiply the ordinary radius, then enforce the raised floor. All radius-
+// dependent gameplay derives from this same effective radius.
 export function effectiveLightRadius(oil: number, held: readonly string[]): number {
   return Math.max(lightRadiusForOil(oil) * lightRadiusMultiplier(held), lightRadiusFloor(held) ?? 0);
 }

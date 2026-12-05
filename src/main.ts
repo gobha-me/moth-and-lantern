@@ -26,6 +26,7 @@ import {
 const NATIVE_WIDTH = 320;
 const NATIVE_HEIGHT = 180;
 const FIXED_DT = 1 / 60;
+const MAX_CATCH_UP_MS = 100;
 const PLAYER_RADIUS = 4;
 const ROOM_FADE_SECONDS = 0.2;
 const PLACEHOLDER_INITIAL_RUN_FADE = false;
@@ -118,12 +119,15 @@ let player = createPlayer(NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2);
 let runState: RunState = { phase: 'title' };
 // Per-run room-keyed choices, in acceptance order; no replay of awards.
 const shrineChoices = new Map<string, ShrineChoiceRecord>();
+const openedShrines = new Map<string, ShrineState>();
 const heldKeys = new Set<string>();
 let dashRequested = false;
 let swingRequested = false;
 let lastLightRadius = 0;
 let fadeRemaining = 0;
 let simulationTicks = 0;
+let previousTime = performance.now();
+let accumulator = 0;
 let playerFlickering = false;
 let dewleechGlowDrawn = false;
 const reachedShrines = new Set<string>();
@@ -132,12 +136,14 @@ let swingFlash: { x: number; y: number; angle: number; remaining: number } | und
 const menu = createRunMenu(startRun, restartRun, takeRoomExit, chooseShrine, pourReservoir, DEBUG_EXIT_BUTTONS);
 
 function createRoomLocation(floorIndex: number, room: Room): RoomLocation {
-  if (room.type === 'shrine') reachedShrines.add(room.id);
-  const shrine = room.type === 'shrine' ? createShrine(room, player.oil) : null;
-  const choice = shrineChoices.get(room.id);
-  if (shrine && choice) {
-    shrine.resolved = true;
-    shrine.relicId = choice.relicId;
+  let shrine: ShrineState | null = null;
+  if (room.type === 'shrine') {
+    reachedShrines.add(room.id);
+    // Filter against live inventory on first opening. Re-entry must keep
+    // the original cards and resolution, even after inventory has changed.
+    shrine = openedShrines.get(room.id) ?? createShrine(room, player.oil, player.relics);
+    shrine.oil = player.oil;
+    openedShrines.set(room.id, shrine);
   }
   return { kind: 'room', floorIndex, room, arena: createArena(room), shrine };
 }
@@ -151,7 +157,7 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
   const oilBefore = player.oil;
   const capBefore = oilCap(runState.relics);
   shrine.oil = oilBefore;
-  const accepted = relicId === null ? brighten(shrine, capBefore) : takeRelic(shrine, relicId);
+  const accepted = relicId === null ? brighten(shrine, capBefore) : takeRelic(shrine, relicId, runState.relics);
   if (accepted) {
     shrineChoices.set(roomId, shrineChoiceRecord(roomId, oilBefore, capBefore, relicId));
     if (shrine.relicId !== null) runState.relics.push(shrine.relicId);
@@ -190,6 +196,7 @@ function clearGameInput(): void {
 function startRun(seed: string): void {
   const world = generateRun(seed);
   shrineChoices.clear();
+  openedShrines.clear();
   reachedShrines.clear();
   player = createPlayer(PLACEHOLDER_ROOM_ENTRY.x, PLACEHOLDER_ROOM_ENTRY.y);
   const relics: string[] = [];
@@ -203,7 +210,10 @@ function startRun(seed: string): void {
   const floor = world.floors[0];
   const room = floor.rooms.find((candidate) => candidate.id === floor.startRoomId)!;
   const location = createRoomLocation(0, room);
-  runState = { phase: 'playing', world, startedAt: performance.now(), location, relics };
+  const startedAt = performance.now();
+  previousTime = startedAt;
+  accumulator = 0;
+  runState = { phase: 'playing', world, startedAt, location, relics };
   recordRunStart(world.seed);
   menu.hide();
   menu.showRoom(1, room, location.shrine, player);
@@ -615,16 +625,15 @@ function render(nowMs: number): void {
   }
 }
 
-// Include elapsed time before the first animation frame in fixed-step updates.
-let previousTime = performance.now();
-let accumulator = 0;
 function frame(nowMs: number): void {
-  const elapsed = Math.max(0, Math.min((nowMs - previousTime) / 1000, 0.25));
+  const elapsed = Math.max(0, Math.min(nowMs - previousTime, MAX_CATCH_UP_MS)) / 1000;
   previousTime = nowMs;
   accumulator += elapsed;
-  while (accumulator >= FIXED_DT) {
+  // Avoid losing a fixed tick to floating-point rounding at exact budgets.
+  const steps = Math.floor(accumulator / FIXED_DT + 1e-9);
+  accumulator = Math.max(0, accumulator - steps * FIXED_DT);
+  for (let i = 0; i < steps; i++) {
     update(FIXED_DT);
-    accumulator -= FIXED_DT;
   }
   updateRunFlow(nowMs);
   render(nowMs);

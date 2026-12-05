@@ -7,6 +7,7 @@ const PLACEHOLDER_STORAGE_KEY = 'moth-and-lantern.run-history.v1';
 const PLACEHOLDER_NO_RECORD = '—';
 const PLACEHOLDER_NO_RELICS = 'None';
 const PLACEHOLDER_VICTORY_TITLE = 'Run complete';
+const PLACEHOLDER_SEED_REPLAY_NOTE = 'Replaying a seed may show different relic offers if the relic pool changes.';
 const PLACEHOLDER_SHRINE_COPY = {
   leaveReason: 'Choose one option before leaving.',
   brightenConfirmation: 'You brightened your light.',
@@ -315,6 +316,7 @@ export function createRunMenu(
       requireElement('[data-testid="summary-floors"]').textContent = String(result.floorsCleared);
       requireElement('[data-testid="summary-relics"]').textContent = result.relics.join(', ') || PLACEHOLDER_NO_RELICS;
       requireElement('[data-testid="summary-time"]').textContent = formatTime(result.elapsedMs);
+      requireElement('#summary-seed-replay-note').textContent = PLACEHOLDER_SEED_REPLAY_NOTE;
       summary.hidden = false;
       restartButton.focus();
     },

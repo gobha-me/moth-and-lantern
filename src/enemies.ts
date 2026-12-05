@@ -1,7 +1,7 @@
 import { applyContinuousDrain, applyOilEvent } from './combat';
 import type { SporeCloud } from './flare';
 import { effectiveLightRadius } from './lighting';
-import { allowsChase, allowsPollenAttraction, extraPollenDrops, mothDecoyTarget, type Point } from './relics';
+import { allowsChase, allowsPollenAttraction, extraPollenDrops, mothDecoyTarget, NIGHTCLOAK_PICKUP_MULTIPLIER, type Point } from './relics';
 import { ageGraceTimer, type Player } from './player';
 import type { EnemyKind } from './run';
 
@@ -271,9 +271,9 @@ export function collectPollen(player: Player, pollen: PollenMote[]): void {
   for (let index = pollen.length - 1; index >= 0; index -= 1) {
     const mote = pollen[index];
     const distance = Math.hypot(player.x - mote.x, player.y - mote.y);
-    // Baseline collection already requires being inside the lantern radius.
-    // Nightcloak adds a gate rather than introducing outside-radius flight.
-    if (distance <= radius && allowsPollenAttraction(player.relics ?? [], distance, radius)) {
+    // Ordinary pickup uses the full effective radius; the Nightcloak gate
+    // uses half that same radius without changing enemy pursuit or wake.
+    if (distance <= radius && allowsPollenAttraction(player.relics ?? [], distance, radius * NIGHTCLOAK_PICKUP_MULTIPLIER)) {
       applyOilEvent(player, 'pollen');
       pollen.splice(index, 1);
     }

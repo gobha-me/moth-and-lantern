@@ -20,10 +20,11 @@ export const RELICS: readonly { id: RelicId; name: string }[] = [
 
 type Held = readonly string[];
 
-// Placeholder tuning: 25% of the 180 native-pixel short side.
+// Keep below WARDEN_TUNING.brightRadius (46 px) at oil 35 or less.
 export const STEADY_FLAME_FLOOR_RADIUS = 45;
 const PLACEHOLDER_NIGHTCLOAK_CHASE_KINDS: readonly EnemyKind[] = ['stinger', 'sporeling'];
-const SHRINE_CONFLICT_WARNING = 'Black Glass wants you dim';
+export const NIGHTCLOAK_PICKUP_MULTIPLIER = 0.5;
+const SHRINE_CONFLICT_WARNING = 'Steady Flame keeps your light wide, so Nightcloak hides you less.';
 
 export function hasRelic(held: Held, id: string): boolean {
   return held.includes(id);
@@ -59,8 +60,8 @@ export function allowsPollenAttraction(held: Held, distance: number, radius: num
 }
 
 export function shrineWarning(held: Held, offeredId: string): string | null {
-  return (offeredId === 'black-glass' && hasRelic(held, 'steady-flame')) ||
-    (offeredId === 'steady-flame' && hasRelic(held, 'black-glass'))
+  return (offeredId === 'nightcloak' && hasRelic(held, 'steady-flame')) ||
+    (offeredId === 'steady-flame' && hasRelic(held, 'nightcloak'))
     ? SHRINE_CONFLICT_WARNING : null;
 }
 
