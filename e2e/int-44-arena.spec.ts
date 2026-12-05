@@ -19,6 +19,8 @@
  * branch reports actual current simulation state, not generated spawn data.
  * Return detached snapshots; the hook must not move/advance gameplay.
  * Existing #room-exits labels/buttons (including Leave shrine) remain usable.
+ * Per #53, Leave shrine and the physical shrine exit unlock only after a
+ * real shrine choice.
  * A plain production build must not register window.__ml at all.
  *
  * Clock advancement drives requestAnimationFrame and the real game's fixed
@@ -318,6 +320,10 @@ test('walks from the seeded start through connected exits to the first shrine an
   }
   await expect(page.locator('#room-exits')).toContainText('Floor 1 · shrine');
   await expect(page.getByRole('button', { name: 'Leave shrine' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Leave shrine' })).toBeDisabled();
+  await page.locator('#ui-layer').getByTestId('shrine-brighten').click();
+  await expect(page.getByRole('button', { name: 'Leave shrine' })).toBeEnabled();
+  await page.locator('#game-canvas').focus();
   await walkExit(page, world.floors[1].startRoomId);
   expect(await roomState(page)).toMatchObject({ floorIndex: 1, roomId: world.floors[1].startRoomId });
   await expect(page.locator('#room-exits')).toContainText('Floor 2');
@@ -335,6 +341,8 @@ test('existing ML-09 exit controls still advance all shrines and hand off the fi
       expect(await roomState(page)).toMatchObject({ floorIndex, roomId: room.id });
       await expect(exits).toContainText('Floor ' + (floorIndex + 1) + ' · ' + room.type);
       if (room.type === 'shrine') {
+        await expect(exits.getByRole('button', { name: 'Leave shrine' })).toBeDisabled();
+        await page.locator('#ui-layer').getByTestId('shrine-brighten').click();
         await exits.getByRole('button', { name: 'Leave shrine' }).click();
       } else {
         const index = room.exits.indexOf(route[i + 1].id);

@@ -7,8 +7,6 @@
  *   oil: number;
  *   relicId: string | null;
  * }
- * export const BRIGHTEN_COST: number; // 25
- * export const INSUFFICIENT_OIL_BEHAVIOR: 'refuse' | 'allow';
  * export function createShrine(room: Room, oil: number): ShrineState;
  * export function brighten(shrine: ShrineState): boolean;
  * export function takeRelic(shrine: ShrineState, id: string): boolean;
@@ -18,17 +16,15 @@
  * unchanged; do not generate/reroll offers or interpret relic IDs (ML-11).
  * Initial state is unresolved, at arrival oil, with no selected relic.
  * A choice returns true exactly when accepted, updates the state in place,
- * and resolves it. Brighten charges BRIGHTEN_COST then atomically refills to
- * MAX_OIL; it must not kill a player paying exactly the cost. No relic is
+ * and resolves it. Per #53, the gate is zero: brighten atomically refills to
+ * MAX_OIL by default, without charging oil. No relic is
  * awarded. takeRelic is free and accepts either offered ID; it leaves oil
  * unchanged. Rejected calls (unoffered ID or any action after resolution)
  * return false without changing oil, offers, relic ID or resolution.
  *
- * Arete decision pending: with 0 < oil < BRIGHTEN_COST, expose the selected
- * behavior as INSUFFICIENT_OIL_BEHAVIOR ('refuse' without resolving, or
- * 'allow' with the same full-refill outcome). Tests follow that declaration;
- * neither policy is preferred. Leaving without a choice, full-oil brighten
- * availability, and invalid non-shrine input are not specified here.
+ * #53 supersedes the insufficient-oil policy and full-oil ambiguity.
+ * See tests/shrine-rework/shrine.test.ts for cap and full-option coverage.
+ * Invalid non-shrine input remains unspecified.
  * This module describes one shrine's award, not the whole run inventory;
  * the live game banks at most one relic per shrine. No simulation ticks are
  * necessary for these atomic choices.
@@ -38,8 +34,6 @@ import { describe, expect, it } from 'vitest';
 import { MAX_OIL } from '../../src/player';
 import { generateRun, type Room } from '../../src/run';
 import {
-  BRIGHTEN_COST,
-  INSUFFICIENT_OIL_BEHAVIOR,
   brighten,
   createShrine,
   isShrineResolved,
@@ -77,7 +71,6 @@ describe('Bloom shrine choices', () => {
     expect(readState(shrine)).toEqual({
       oil: 53, offers: room.shrineOffers, relicId: null, resolved: false,
     });
-    expect(BRIGHTEN_COST).toBe(25);
   });
 
   it.each([25, 63])('brightens at %i oil to full without granting a relic and refuses further choices', (oil) => {
@@ -128,22 +121,13 @@ describe('Bloom shrine choices', () => {
     });
   });
 
-  it.each([1, 24])('honors the declared insufficient-oil policy at %i oil', (oil) => {
+  it.each([1, 24])('allows brighten below the retired 25-oil gate at %i oil', (oil) => {
     const shrine = createShrine(firstShrine(), oil);
-    const before = readState(shrine);
-    expect(['refuse', 'allow']).toContain(INSUFFICIENT_OIL_BEHAVIOR);
-    if (INSUFFICIENT_OIL_BEHAVIOR === 'refuse') {
-      expect(brighten(shrine)).toBe(false);
-      expect(readState(shrine)).toEqual(before);
-      expect(takeRelic(shrine, shrine.offers[0])).toBe(true);
-      expect(shrine.oil).toBe(oil);
-    } else {
-      expect(brighten(shrine)).toBe(true);
-      expect(shrine.oil).toBe(MAX_OIL);
-      expect(shrine.relicId).toBeNull();
-      expect(isShrineResolved(shrine)).toBe(true);
-      expect(takeRelic(shrine, shrine.offers[0])).toBe(false);
-    }
+    expect(brighten(shrine)).toBe(true);
+    expect(shrine.oil).toBe(MAX_OIL);
+    expect(shrine.relicId).toBeNull();
+    expect(isShrineResolved(shrine)).toBe(true);
+    expect(takeRelic(shrine, shrine.offers[0])).toBe(false);
   });
 });
 
