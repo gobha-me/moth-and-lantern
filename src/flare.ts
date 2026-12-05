@@ -1,9 +1,11 @@
 import { applyOilEvent } from './combat';
+import { getRelicState, mothDecoySeconds } from './relics';
 import type { Player } from './player';
 
 export const FLARE_RADIUS = 48;
 export const FLARE_STAGGER_SECONDS = 0.5;
 const FLARE_KNOCKBACK_DISTANCE = 24;
+const PLACEHOLDER_MOTH_DECOY_OFFSET = 0;
 
 interface Position {
   x: number;
@@ -28,6 +30,16 @@ export function flare(
   if (player.runEnded) return;
 
   applyOilEvent(player, 'flare');
+  const lifetimeRemaining = mothDecoySeconds(player.relics ?? []);
+  // Placeholder placement: leave the lure at the flare origin.
+  if (lifetimeRemaining > 0) {
+    const state = getRelicState(player);
+    state.mothDecoys = [...state.mothDecoys, {
+      x: player.x + player.facingX * PLACEHOLDER_MOTH_DECOY_OFFSET,
+      y: player.y + player.facingY * PLACEHOLDER_MOTH_DECOY_OFFSET,
+      lifetimeRemaining,
+    }];
+  }
 
   for (const cloud of sporeClouds) {
     const dx = cloud.x - player.x;

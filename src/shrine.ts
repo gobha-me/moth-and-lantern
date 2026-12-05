@@ -1,4 +1,6 @@
-import { MAX_OIL } from './player';
+import { MAX_OIL, type Player } from './player';
+import { changeOil } from './combat';
+import { getRelicState, oilCap } from './relics';
 import type { Room } from './run';
 
 export const BRIGHTEN_COST = 25;
@@ -37,5 +39,17 @@ export function takeRelic(shrine: ShrineState, id: string): boolean {
   if (isShrineResolved(shrine) || !shrine.offers.includes(id)) return false;
   shrine.relicId = id;
   shrine.resolved = true;
+  return true;
+}
+
+// Placeholder pour policy: transfer only what fits, without consuming the
+// shrine choice. Any remainder stays safely stored.
+export function pourReservoirAtShrine(player: Player, room: Room): boolean {
+  if (room.type !== 'shrine' || player.runEnded) return false;
+  const state = getRelicState(player);
+  const amount = Math.min(state.storedOil, oilCap(player.relics ?? []) - player.oil);
+  if (amount <= 0) return false;
+  state.storedOil -= amount;
+  changeOil(player, amount);
   return true;
 }

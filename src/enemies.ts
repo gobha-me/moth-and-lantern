@@ -1,7 +1,7 @@
 import { applyOilEvent, changeOil } from './combat';
 import type { SporeCloud } from './flare';
 import { effectiveLightRadius } from './lighting';
-import { allowsChase, allowsPollenAttraction } from './relics';
+import { allowsChase, allowsPollenAttraction, extraPollenDrops, mothDecoyTarget, type Point } from './relics';
 import type { Player } from './player';
 import type { EnemyKind } from './run';
 
@@ -91,7 +91,7 @@ export function getDewleechGlow(player: Player, state: EnemyState): DewleechGlow
   return null;
 }
 
-function moveTowardPlayer(player: Player, enemy: Enemy, maxTravel: number): void {
+function moveTowardPlayer(player: Point, enemy: Enemy, maxTravel: number): void {
   const dx = player.x - enemy.x;
   const dy = player.y - enemy.y;
   const distance = Math.hypot(dx, dy);
@@ -184,6 +184,12 @@ function stepLivingEnemy(player: Player, enemy: Enemy, dt: number): void {
     return;
   }
 
+  const target = mothDecoyTarget(player, enemy.kind, enemy);
+  if (target) {
+    moveTowardPlayer(target, enemy, ENEMY_TUNING[enemy.kind].speed * activeTime);
+    return;
+  }
+
   if (!allowsChase(player.relics ?? [], enemy.kind, distance, effectiveLightRadius(player.oil, player.relics ?? []))) return;
 
   const isStinger = enemy.kind === 'stinger';
@@ -231,7 +237,7 @@ export function stepEnemies(player: Player, state: EnemyState, dt: number): void
 
     enemy.telegraph = null;
     const { pollenCount } = ENEMY_TUNING[enemy.kind];
-    for (let count = 0; count < pollenCount; count += 1) {
+    for (let count = 0; count < pollenCount + extraPollenDrops(player.relics ?? []); count += 1) {
       state.pollen.push({ x: enemy.x, y: enemy.y });
     }
     state.enemies.splice(index, 1);

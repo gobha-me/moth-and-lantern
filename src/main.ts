@@ -5,9 +5,13 @@ import { flare } from './flare';
 import { readKeyboard } from './input';
 import { createLightingMask } from './lighting';
 import { createPlayer, stepPlayer, type Player } from './player';
+import {
+  getRelicState, resetRoomRelicEffects, storeReservoirOil, swingReachMultiplier,
+  PLACEHOLDER_EMBER_TRAIL_RADIUS, type Point, type RelicState,
+} from './relics';
 import { generateRun, type EnemyKind, type Room, type Run } from './run';
 import { createRunMenu, randomSeed, recordBestRun, recordRunStart, type RunSummary } from './run-menu';
-import { brighten, createShrine, isShrineResolved, takeRelic, type ShrineState } from './shrine';
+import { brighten, createShrine, isShrineResolved, pourReservoirAtShrine, takeRelic, type ShrineState } from './shrine';
 import {
   createWarden,
   getWardenOutcome,
@@ -30,6 +34,9 @@ const PLACEHOLDER_ENEMY_COLORS = {
 const PLACEHOLDER_ENEMY_RADIUS = 5;
 const PLACEHOLDER_POLLEN_RADIUS = 2;
 const PLAYER_MARGIN = 7;
+const PLACEHOLDER_MOTH_DECOY_DRAW_RADIUS = 4;
+const PLACEHOLDER_DEWDROP_DRAW_RADIUS = 3;
+const PLACEHOLDER_BUFFER_SWING_INPUT = false;
 const SWING_FLASH_SECONDS = 0.12;
 const PLACEHOLDER_DEATH_ANIMATION_MS = 240;
 const PLACEHOLDER_RESTART_KEY = 'Enter';
@@ -49,8 +56,11 @@ declare global {
       arrangeRelicTestEncounter(fixture: {
         enemies: { kind: EnemyKind; x: number; y: number; health?: number }[];
         pollen: PollenMote[];
+        dewdrops?: Point[];
       }): void;
       getRun(): Run | null;
+      getRelicState(): RelicState;
+      arrangeReservoirTestOil(amount: number): void;
       getRelics(): readonly string[];
       getArenaState(): ArenaSnapshot;
       leaveShrine(roomId: string, fixture?: { meleeOil: number; health: number }): boolean;
@@ -93,7 +103,7 @@ let swingRequested = false;
 let lastLightRadius = 0;
 let swingFlash: { x: number; y: number; angle: number; remaining: number } | undefined;
 
-const menu = createRunMenu(startRun, restartRun, takeRoomExit, chooseShrine);
+const menu = createRunMenu(startRun, restartRun, takeRoomExit, chooseShrine, pourReservoir);
 
 function createRoomLocation(floorIndex: number, room: Room): RoomLocation {
   return {
@@ -117,14 +127,23 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
     shrine.oil = player.oil;
     canvas.focus();
   }
-  menu.updateShrine(shrine);
+  menu.updateShrine(shrine, player);
+}
+
+function pourReservoir(): void {
+  if (runState.phase !== 'playing' || runState.location.kind !== 'room') return;
+  const { room, shrine } = runState.location;
+  if (!shrine || !pourReservoirAtShrine(player, room)) return;
+  shrine.oil = player.oil;
+  menu.updateShrine(shrine, player);
+  canvas.focus();
 }
 
 function syncShrineOil(location: RoomLocation): void {
   const { shrine } = location;
-  if (shrine && !isShrineResolved(shrine) && shrine.oil !== player.oil) {
+  if (shrine && shrine.oil !== player.oil) {
     shrine.oil = player.oil;
-    menu.updateShrine(shrine);
+    menu.updateShrine(shrine, player);
   }
 }
 
@@ -147,7 +166,7 @@ function startRun(seed: string): void {
   runState = { phase: 'playing', world, startedAt: performance.now(), location, relics };
   recordRunStart(world.seed);
   menu.hide();
-  menu.showRoom(1, room, location.shrine, relics);
+  menu.showRoom(1, room, location.shrine, player);
   canvas.focus();
 }
 
@@ -163,6 +182,7 @@ function takeRoomExit(exitId: string | null): Warden | null {
   const destination = resolveRoomExit(world, floorIndex, room.id, exitId);
   if (!destination) return null;
 
+  resetRoomRelicEffects(player);
   if (destination.kind === 'warden') {
     const { x, y, playerOffset } = PLACEHOLDER_WARDEN_ARENA;
     const warden = createWarden(x, y);
@@ -189,7 +209,7 @@ function takeRoomExit(exitId: string | null): Warden | null {
   dashRequested = false;
   swingRequested = false;
   swingFlash = undefined;
-  menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine, runState.relics);
+  menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine, player);
   canvas.focus();
   return null;
 }
@@ -254,6 +274,14 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
       });
       arena.pollen = fixture.pollen.map(({ x, y }) => ({ x, y }));
       arena.sporeClouds = [];
+      if (fixture.dewdrops !== undefined) arena.dewdrops = fixture.dewdrops.map(({ x, y }) => ({ x, y }));
+    },
+    getRelicState: () => structuredClone(getRelicState(player)),
+    arrangeReservoirTestOil(amount) {
+      if (runState.phase !== 'playing' || runState.location.kind !== 'room' ||
+          runState.location.room.type === 'shrine' || player.runEnded) return;
+      const accepted = storeReservoirOil(player, Math.min(amount, player.oil));
+      if (accepted > 0) changeOil(player, -accepted);
     },
     getRun: () => runState.phase === 'title' ? null : runState.world,
     getRelics: () => runState.phase === 'playing' ? [...runState.relics] : [],
@@ -319,7 +347,7 @@ function update(dt: number): void {
     swingFlash.remaining -= dt;
     if (swingFlash.remaining <= 0) swingFlash = undefined;
   }
-  if (swingRequested) {
+  if (swingRequested && getRelicState(player).swingRecoveryRemaining === 0) {
     if (location.kind === 'warden') swingAtWarden(player, location.warden);
     else swingArena(player, location.arena);
     swingFlash = {
@@ -330,6 +358,7 @@ function update(dt: number): void {
     };
     swingRequested = false;
   }
+  if (!PLACEHOLDER_BUFFER_SWING_INPUT) swingRequested = false;
   if (location.kind === 'warden') stepWarden(player, location.warden, dt);
   else {
     stepArena(player, location.arena, dt);
@@ -421,6 +450,12 @@ function renderArena(arena: Arena): void {
     context.arc(cloud.x, cloud.y, SPORELING_TUNING.cloudRadius, 0, Math.PI * 2);
     context.fill();
   }
+  context.fillStyle = '#81c6d7';
+  for (const drop of arena.dewdrops) {
+    context.beginPath();
+    context.arc(drop.x, drop.y, PLACEHOLDER_DEWDROP_DRAW_RADIUS, 0, Math.PI * 2);
+    context.fill();
+  }
   context.fillStyle = '#ffca83';
   for (const mote of arena.pollen) {
     context.beginPath();
@@ -453,7 +488,7 @@ function render(nowMs: number): void {
     const { x, y, angle } = swingFlash;
     const { reach, halfAngle } = SWING_ARC;
     context.beginPath();
-    context.arc(x, y, reach, angle - halfAngle, angle + halfAngle);
+    context.arc(x, y, reach * swingReachMultiplier(player.relics ?? []), angle - halfAngle, angle + halfAngle);
     context.lineWidth = 2;
     context.strokeStyle = '#ffb74d';
     context.stroke();
@@ -473,6 +508,26 @@ function render(nowMs: number): void {
   }
 
   lastLightRadius = applyLighting(player.oil, x, y, player.relics);
+  if (runState.phase === 'playing') {
+    // Placeholder emissive rendering, visible even outside the lantern mask.
+    const { emberTrails, mothDecoys } = getRelicState(player);
+    context.strokeStyle = '#dc8848';
+    context.lineWidth = PLACEHOLDER_EMBER_TRAIL_RADIUS * 2;
+    context.lineCap = 'round';
+    for (const trail of emberTrails) {
+      context.beginPath();
+      context.moveTo(trail.from.x, trail.from.y);
+      context.lineTo(trail.to.x, trail.to.y);
+      context.stroke();
+    }
+    context.lineCap = 'butt';
+    context.fillStyle = '#f6df91';
+    for (const decoy of mothDecoys) {
+      context.beginPath();
+      context.arc(decoy.x, decoy.y, PLACEHOLDER_MOTH_DECOY_DRAW_RADIUS, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
   if (warden) {
     context.font = '10px sans-serif';
     context.fillStyle = '#f1e7d6';
