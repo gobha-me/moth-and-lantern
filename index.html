@@ -92,6 +92,8 @@
       .run-panel button { cursor: pointer; }
       .run-panel .primary-action { border-color: #ffca83; background: #ffca83; color: #22180c; }
       .run-panel :focus-visible { outline: 2px solid #a9d6ff; outline-offset: 3px; }
+      /* Gamepad focus is programmatic, so it must not depend on :focus-visible heuristics. */
+      [data-input-device="gamepad"] #ui-layer :is(button, input):focus { outline: 2px solid #a9d6ff; outline-offset: 3px; }
       .run-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
       .run-actions button { flex: 1 1 auto; }
       .run-panel p { margin: 0; color: #bab7c6; font-size: 0.875rem; }
@@ -140,6 +142,7 @@
             </dl>
             <p id="summary-seed-replay-note"></p>
             <button class="primary-action" data-testid="restart-run" type="button" aria-keyshortcuts="Enter">Start a new run</button>
+            <button data-testid="replay-seed" type="button">Same seed again</button>
           </div>
         </section>
       </div>

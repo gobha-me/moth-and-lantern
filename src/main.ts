@@ -3,6 +3,7 @@ import { changeOil, SWING_ARC } from './combat';
 import { createEnemy, getDewleechGlow, SPORELING_TUNING, type PollenMote } from './enemies';
 import { flare } from './flare';
 import { readKeyboard } from './input';
+import { hasGamepadActivity, isStandardGamepad, readGamepad, readMenuNavigation, snapshotGamepad, type MenuNavigationState } from './gamepad';
 import { createLightingMask } from './lighting';
 import { ageGraceTimer, createPlayer, ENTRY_GRACE_SECONDS, stepPlayer, type Player } from './player';
 import {
@@ -61,6 +62,7 @@ declare global {
   interface Window {
     __ml?: {
       getOil(): number;
+      getInputState(): { lastDevice: 'keyboard' | 'gamepad' | null; swingCount: number };
       getLightRadius(): number;
       arrangeRelicTestEncounter(fixture: {
         enemies: { kind: EnemyKind; x: number; y: number; health?: number }[];
@@ -122,6 +124,13 @@ let runState: RunState = { phase: 'title' };
 const shrineChoices = new Map<string, ShrineChoiceRecord>();
 const openedShrines = new Map<string, ShrineState>();
 const heldKeys = new Set<string>();
+let previousPad: Gamepad | null = null;
+let padMove = { moveX: 0, moveY: 0 };
+let padSuppressed = false;
+let menuNavigation: MenuNavigationState | null = null;
+let previousPanel: HTMLElement | null = null;
+let lastDevice: 'keyboard' | 'gamepad' | null = null;
+let swingCount = 0;
 let dashRequested = false;
 let swingRequested = false;
 let lastLightRadius = 0;
@@ -134,7 +143,7 @@ let dewleechGlowDrawn = false;
 const reachedShrines = new Set<string>();
 let swingFlash: { x: number; y: number; angle: number; remaining: number } | undefined;
 
-const menu = createRunMenu(startRun, restartRun, takeRoomExit, chooseShrine, pourReservoir, DEBUG_EXIT_BUTTONS);
+const menu = createRunMenu(startRun, restartRun, replaySeed, takeRoomExit, chooseShrine, pourReservoir, DEBUG_EXIT_BUTTONS);
 
 function createRoomLocation(floorIndex: number, room: Room): RoomLocation {
   let shrine: ShrineState | null = null;
@@ -160,6 +169,8 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
   shrine.oil = oilBefore;
   const accepted = relicId === null ? brighten(shrine, capBefore) : takeRelic(shrine, relicId, runState.relics);
   if (accepted) {
+    // Resolving a choice changes what A confirms from a card to Leave shrine.
+    latchPadActions();
     shrineChoices.set(roomId, shrineChoiceRecord(roomId, oilBefore, capBefore, relicId));
     if (shrine.relicId !== null) runState.relics.push(shrine.relicId);
     // Run the atomic shrine award through the live cap, including when the
@@ -169,15 +180,18 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
     canvas.focus();
   }
   menu.updateShrine(shrine, player, shrineChoices.get(runState.location.room.id));
+  if (lastDevice === 'gamepad') menu.focusActiveControl();
 }
 
 function pourReservoir(): void {
   if (runState.phase !== 'playing' || runState.location.kind !== 'room' || fadeRemaining > 0) return;
   const { room, shrine } = runState.location;
   if (!shrine || !pourReservoirAtShrine(player, room)) return;
+  latchPadActions();
   shrine.oil = player.oil;
   menu.updateShrine(shrine, player, shrineChoices.get(room.id));
   canvas.focus();
+  if (lastDevice === 'gamepad') menu.focusActiveControl();
 }
 
 function syncShrineOil(location: RoomLocation): void {
@@ -185,6 +199,7 @@ function syncShrineOil(location: RoomLocation): void {
   if (shrine && shrine.oil !== player.oil) {
     shrine.oil = player.oil;
     menu.updateShrine(shrine, player, shrineChoices.get(location.room.id));
+    if (lastDevice === 'gamepad') menu.focusActiveControl();
   }
 }
 
@@ -194,7 +209,48 @@ function clearGameInput(): void {
   swingRequested = false;
 }
 
+function currentPad(): Gamepad | null {
+  return Array.from(navigator.getGamepads?.() ?? []).find(isStandardGamepad) ?? null;
+}
+
+// Sample at the actual screen change, including changes between frames caused
+// by keyboard or pointer input. Each held button must be released to rearm.
+function latchPadActions(pad = currentPad()): void {
+  previousPad = pad ? snapshotGamepad(pad) : null;
+  padMove = { moveX: 0, moveY: 0 };
+  menuNavigation = null;
+}
+
+function suspendGameInput(): void {
+  clearGameInput();
+  latchPadActions();
+  padSuppressed = true;
+}
+
+function rearmNeutralPad(): void {
+  if (!padSuppressed || document.hidden) return;
+  const pad = currentPad();
+  if (!pad || !hasGamepadActivity(pad, null)) {
+    latchPadActions(pad);
+    padSuppressed = false;
+  }
+}
+
+function resetPadLifecycle(event: GamepadEvent): void {
+  const pad = currentPad();
+  // Ignore lifecycle changes for unrelated slots (including nonstandard pads).
+  if (event.gamepad && event.gamepad.index !== pad?.index &&
+      event.gamepad.index !== previousPad?.index) return;
+  latchPadActions(pad);
+  dashRequested = false;
+  swingRequested = false;
+  // A reconnect may occur at the same index/id between polls. Treat the
+  // connection's initial sample as a new baseline, not as fresh presses.
+  padSuppressed = document.hidden || (pad !== null && hasGamepadActivity(pad, null));
+}
+
 function startRun(seed: string): void {
+  latchPadActions();
   const world = generateRun(seed);
   shrineChoices.clear();
   openedShrines.clear();
@@ -208,6 +264,7 @@ function startRun(seed: string): void {
   dewleechGlowDrawn = false;
   clearGameInput();
   swingFlash = undefined;
+  swingCount = 0;
   const floor = world.floors[0];
   const room = floor.rooms.find((candidate) => candidate.id === floor.startRoomId)!;
   const location = createRoomLocation(0, room);
@@ -225,8 +282,65 @@ function restartRun(): void {
   if (runState.phase === 'summary') startRun(randomSeed(runState.world.seed));
 }
 
+function replaySeed(): void {
+  if (runState.phase === 'summary') startRun(runState.world.seed);
+}
+
+function setLastDevice(device: 'keyboard' | 'gamepad'): void {
+  lastDevice = device;
+  document.documentElement.dataset.inputDevice = device;
+}
+
+function requestFlare(): void {
+  if (runState.phase !== 'playing' || player.runEnded) return;
+  const { location } = runState;
+  if (location.kind === 'warden') flare(player, [], location.warden.sporeClouds);
+  else {
+    flareArena(player, location.arena);
+    syncShrineOil(location);
+  }
+}
+
+function pollGamepad(nowMs: number): void {
+  // Poll all slots even on the title and when no controller is connected.
+  const pad = currentPad();
+  const prior = pad && previousPad?.index === pad.index && previousPad.id === pad.id ? previousPad : null;
+  const input = readGamepad(pad, prior);
+  previousPad = pad ? snapshotGamepad(pad) : null;
+  padMove = { moveX: 0, moveY: 0 };
+
+  // Polling must not repopulate held movement or actions following focus
+  // loss; wait for an observed neutral sample before accepting new input.
+  if (document.hidden || padSuppressed) {
+    padSuppressed = document.hidden || (pad !== null && hasGamepadActivity(pad, null));
+    return;
+  }
+  if (pad && hasGamepadActivity(pad, prior)) setLastDevice('gamepad');
+
+  const panel = menu.activePanel();
+  if (panel !== previousPanel) menuNavigation = null;
+  previousPanel = panel;
+  if (panel && lastDevice === 'gamepad') menu.focusActiveControl();
+  if (runState.phase === 'playing' && !panel) padMove = input;
+  if (runState.phase === 'dying' || fadeRemaining > 0) return;
+  if (panel) {
+    const navigation = readMenuNavigation(input, nowMs, menuNavigation);
+    menuNavigation = navigation.state;
+    if (navigation.navX || navigation.navY) menu.navigate(navigation.navX, navigation.navY);
+    if (runState.phase === 'summary' && input.sameSeed) replaySeed();
+    else if (input.confirm) menu.confirm();
+    return;
+  }
+  if (runState.phase !== 'playing' || player.runEnded) return;
+  if (input.dash) dashRequested = true;
+  if (input.swing) swingRequested = true;
+  if (input.flare) requestFlare();
+  // Menu's pause edge is sampled, but no pause UI/action belongs to C2.
+}
+
 function beginRoomTransition(): void {
   // Swap immediately under a fading overlay, then arm grace on fade completion.
+  latchPadActions();
   player.x = PLACEHOLDER_ROOM_ENTRY.x;
   player.y = PLACEHOLDER_ROOM_ENTRY.y;
   player.facingX = 1;
@@ -269,16 +383,25 @@ function takeRoomExit(exitId: string | null): Warden | null {
   menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine, player,
     shrineChoices.get(destination.room.id));
   canvas.focus();
+  if (lastDevice === 'gamepad') menu.focusActiveControl();
   return null;
 }
 
+window.addEventListener('click', (event) => {
+  if (event.isTrusted && event.target instanceof Element &&
+      event.target.closest('#ui-layer button, #ui-layer input')) setLastDevice('keyboard');
+}, { capture: true });
 window.addEventListener('keydown', (event) => {
+  setLastDevice('keyboard');
   if (event.defaultPrevented || event.isComposing) return;
 
   if (runState.phase === 'summary') {
     if (event.key === PLACEHOLDER_RESTART_KEY && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
-      if (!event.repeat) restartRun();
+      if (!event.repeat) {
+        if (event.target instanceof HTMLButtonElement && event.target.dataset.testid === 'replay-seed') replaySeed();
+        else restartRun();
+      }
     }
     return;
   }
@@ -304,17 +427,17 @@ window.addEventListener('keydown', (event) => {
 
   if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') dashRequested = true;
   if (event.code === 'Space') swingRequested = true;
-  if (event.code === 'KeyE') {
-    const { location } = runState;
-    if (location.kind === 'warden') flare(player, [], location.warden.sporeClouds);
-    else {
-      flareArena(player, location.arena);
-      syncShrineOil(location);
-    }
-  }
+  if (event.code === 'KeyE') requestFlare();
 });
 window.addEventListener('keyup', (event) => heldKeys.delete(event.code));
-window.addEventListener('blur', clearGameInput);
+window.addEventListener('blur', suspendGameInput);
+window.addEventListener('focus', rearmNeutralPad);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) suspendGameInput();
+  else rearmNeutralPad();
+});
+window.addEventListener('gamepadconnected', resetPadLifecycle);
+window.addEventListener('gamepaddisconnected', resetPadLifecycle);
 
 canvas.width = NATIVE_WIDTH;
 canvas.height = NATIVE_HEIGHT;
@@ -324,6 +447,7 @@ const applyLighting = createLightingMask(context);
 if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
   window.__ml = {
     getOil: () => player.oil,
+    getInputState: () => ({ lastDevice, swingCount }),
     getLightRadius: () => lastLightRadius,
     arrangeRelicTestEncounter(fixture) {
       if (runState.phase !== 'playing' || runState.location.kind !== 'room' ||
@@ -415,7 +539,12 @@ function update(dt: number): void {
   simulationTicks++;
   const { location } = runState;
 
-  stepPlayer(player, { ...readKeyboard(heldKeys), dash: dashRequested }, dt);
+  const keyboard = readKeyboard(heldKeys);
+  stepPlayer(player, {
+    moveX: Math.sign(keyboard.moveX + padMove.moveX),
+    moveY: Math.sign(keyboard.moveY + padMove.moveY),
+    dash: dashRequested,
+  }, dt);
   dashRequested = false;
 
   player.x = Math.max(PLAYER_MARGIN, Math.min(NATIVE_WIDTH - PLAYER_MARGIN, player.x));
@@ -426,6 +555,7 @@ function update(dt: number): void {
     if (swingFlash.remaining <= 0) swingFlash = undefined;
   }
   if (swingRequested && getRelicState(player).swingRecoveryRemaining === 0) {
+    swingCount++;
     if (location.kind === 'warden') swingAtWarden(player, location.warden);
     else swingArena(player, location.arena);
     swingFlash = {
@@ -458,6 +588,7 @@ function updateRunFlow(nowMs: number): void {
       const result: RunSummary = { seed: world.seed, floorsCleared: cleared, relics, elapsedMs };
       recordBestRun({ floorReached, elapsedMs });
       clearGameInput();
+      latchPadActions();
       swingFlash = undefined;
       menu.hideRoom();
       if (outcome === 'won') {
@@ -471,6 +602,7 @@ function updateRunFlow(nowMs: number): void {
 
   if (runState.phase === 'dying' && nowMs - runState.endedAt >= PLACEHOLDER_DEATH_ANIMATION_MS) {
     const { world, result } = runState;
+    latchPadActions();
     runState = { phase: 'summary', world };
     menu.showSummary(result, 'lost');
   }
@@ -631,6 +763,7 @@ function render(nowMs: number): void {
 }
 
 function frame(nowMs: number): void {
+  pollGamepad(nowMs);
   const elapsed = Math.max(0, Math.min(nowMs - previousTime, MAX_CATCH_UP_MS)) / 1000;
   previousTime = nowMs;
   accumulator += elapsed;
