@@ -1,8 +1,10 @@
-import { changeOil, SWING_ARC, swing } from './combat';
+import { createArena, findArenaExit, flareArena, resolveRoomExit, stepArena, swingArena, type Arena } from './arena';
+import { changeOil, SWING_ARC } from './combat';
+import { SPORELING_TUNING } from './enemies';
 import { flare } from './flare';
 import { readKeyboard } from './input';
 import { createLightingMask } from './lighting';
-import { createPlayer, stepPlayer } from './player';
+import { createPlayer, stepPlayer, type Player } from './player';
 import { generateRun, type Room, type Run } from './run';
 import { createRunMenu, randomSeed, recordBestRun, recordRunStart, type RunSummary } from './run-menu';
 import {
@@ -20,6 +22,12 @@ const NATIVE_WIDTH = 320;
 const NATIVE_HEIGHT = 180;
 const FIXED_DT = 1 / 60;
 const PLAYER_RADIUS = 4;
+const PLACEHOLDER_ROOM_ENTRY = { x: NATIVE_WIDTH / 2, y: NATIVE_HEIGHT / 2 };
+const PLACEHOLDER_ENEMY_COLORS = {
+  stinger: '#e7a34f', sporeling: '#b58bd3', lurewing: '#81c6d7', dewleech: '#92b77d',
+};
+const PLACEHOLDER_ENEMY_RADIUS = 5;
+const PLACEHOLDER_POLLEN_RADIUS = 2;
 const PLAYER_MARGIN = 7;
 const SWING_FLASH_SECONDS = 0.12;
 const PLACEHOLDER_DEATH_ANIMATION_MS = 240;
@@ -35,6 +43,7 @@ declare global {
     __ml?: {
       getOil(): number;
       getRun(): Run | null;
+      getArenaState(): ArenaSnapshot;
       leaveShrine(roomId: string, fixture?: { meleeOil: number; health: number }): boolean;
       renderLightingFrame(oil: number, drawScene: (context: CanvasRenderingContext2D) => void): void;
     };
@@ -50,8 +59,14 @@ function getCanvas(): { canvas: HTMLCanvasElement; context: CanvasRenderingConte
 }
 
 type RunLocation =
-  | { kind: 'room'; floorIndex: number; room: Room }
+  | { kind: 'room'; floorIndex: number; room: Room; arena: Arena }
   | { kind: 'warden'; warden: Warden };
+
+type ArenaSnapshot = null | { kind: 'warden' } | (Arena & {
+  kind: 'room';
+  floorIndex: number;
+  player: Pick<Player, 'x' | 'y' | 'facingX' | 'facingY'>;
+});
 
 type RunState =
   | { phase: 'title' }
@@ -77,11 +92,12 @@ function clearGameInput(): void {
 
 function startRun(seed: string): void {
   const world = generateRun(seed);
-  player = createPlayer(NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2);
+  player = createPlayer(PLACEHOLDER_ROOM_ENTRY.x, PLACEHOLDER_ROOM_ENTRY.y);
   clearGameInput();
   swingFlash = undefined;
-  const room = world.floors[0].rooms[0];
-  const location: RunLocation = { kind: 'room', floorIndex: 0, room };
+  const floor = world.floors[0];
+  const room = floor.rooms.find((candidate) => candidate.id === floor.startRoomId)!;
+  const location: RunLocation = { kind: 'room', floorIndex: 0, room, arena: createArena(room) };
   runState = { phase: 'playing', world, startedAt: performance.now(), location, relics: [] };
   recordRunStart(world.seed);
   menu.hide();
@@ -97,10 +113,10 @@ function takeRoomExit(exitId: string | null): Warden | null {
   if (runState.phase !== 'playing' || runState.location.kind !== 'room' || player.runEnded) return null;
 
   const { world, location: { floorIndex, room } } = runState;
-  const leavingFloor = room.type === 'shrine' && room.id === world.floors[floorIndex].endRoomId;
-  if (exitId === null) {
-    if (!leavingFloor || floorIndex !== world.floors.length - 1) return null;
+  const destination = resolveRoomExit(world, floorIndex, room.id, exitId);
+  if (!destination) return null;
 
+  if (destination.kind === 'warden') {
     const { x, y, playerOffset } = PLACEHOLDER_WARDEN_ARENA;
     const warden = createWarden(x, y);
     runState.location = { kind: 'warden', warden };
@@ -116,14 +132,18 @@ function takeRoomExit(exitId: string | null): Warden | null {
     return warden;
   }
 
-  if (!room.exits.includes(exitId)) return null;
-  const destinationFloor = floorIndex + Number(leavingFloor);
-  const destination = world.floors[destinationFloor]?.rooms.find((candidate) => candidate.id === exitId);
-  if (destination) {
-    runState.location = { kind: 'room', floorIndex: destinationFloor, room: destination };
-    menu.showRoom(destinationFloor + 1, destination);
-    canvas.focus();
-  }
+  // Placeholder transition: immediate room load, with a fresh arena and centered entry.
+  runState.location = { ...destination, arena: createArena(destination.room) };
+  player.x = PLACEHOLDER_ROOM_ENTRY.x;
+  player.y = PLACEHOLDER_ROOM_ENTRY.y;
+  player.facingX = 1;
+  player.facingY = 0;
+  player.dashRemaining = 0;
+  dashRequested = false;
+  swingRequested = false;
+  swingFlash = undefined;
+  menu.showRoom(destination.floorIndex + 1, destination.room);
+  canvas.focus();
   return null;
 }
 
@@ -154,7 +174,8 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'Space') swingRequested = true;
   if (event.code === 'KeyE') {
     const { location } = runState;
-    flare(player, [], location.kind === 'warden' ? location.warden.sporeClouds : []);
+    if (location.kind === 'warden') flare(player, [], location.warden.sporeClouds);
+    else flareArena(player, location.arena);
   }
 });
 window.addEventListener('keyup', (event) => heldKeys.delete(event.code));
@@ -169,6 +190,16 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
   window.__ml = {
     getOil: () => player.oil,
     getRun: () => runState.phase === 'title' ? null : runState.world,
+    getArenaState() {
+      if (runState.phase !== 'playing') return null;
+      const { location } = runState;
+      if (location.kind === 'warden') return { kind: 'warden' };
+      const { x, y, facingX, facingY } = player;
+      return structuredClone({
+        kind: 'room', floorIndex: location.floorIndex, ...location.arena,
+        player: { x, y, facingX, facingY },
+      });
+    },
     leaveShrine(roomId, fixture) {
       if (runState.phase !== 'playing' || runState.location.kind !== 'room' || player.runEnded) return false;
 
@@ -176,7 +207,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
       const shrine = runState.world.floors[floorIndex]?.rooms.find((room) => room.id === roomId);
       if (shrine?.type !== 'shrine') return false;
 
-      runState.location = { kind: 'room', floorIndex, room: shrine };
+      runState.location = { kind: 'room', floorIndex, room: shrine, arena: createArena(shrine) };
       const warden = takeRoomExit(shrine.exits[0] ?? null);
       if (warden && fixture) {
         warden.health = fixture.health;
@@ -223,7 +254,7 @@ function update(dt: number): void {
   }
   if (swingRequested) {
     if (location.kind === 'warden') swingAtWarden(player, location.warden);
-    else swing(player, []);
+    else swingArena(player, location.arena);
     swingFlash = {
       x: player.x,
       y: player.y,
@@ -233,6 +264,11 @@ function update(dt: number): void {
     swingRequested = false;
   }
   if (location.kind === 'warden') stepWarden(player, location.warden, dt);
+  else {
+    stepArena(player, location.arena, dt);
+    const exit = findArenaExit(player, location.arena);
+    if (exit) takeRoomExit(exit.destinationRoomId);
+  }
 }
 
 function updateRunFlow(nowMs: number): void {
@@ -297,6 +333,45 @@ function renderWarden(warden: Warden): void {
   }
 }
 
+function renderArena(arena: Arena): void {
+  // Placeholder silhouettes and numbered exits, rendered in native pixels.
+  for (const [index, exit] of arena.exits.entries()) {
+    context.strokeStyle = '#b8c7a2';
+    context.lineWidth = 1;
+    context.beginPath();
+    context.arc(exit.x, exit.y, exit.radius, 0, Math.PI * 2);
+    context.stroke();
+    context.fillStyle = '#e6ddcb';
+    context.font = '10px sans-serif';
+    context.textAlign = 'center';
+    context.fillText(String(index + 1), exit.x, exit.y + 3);
+    context.textAlign = 'start';
+  }
+  context.fillStyle = '#6a4895';
+  for (const cloud of arena.sporeClouds) {
+    context.beginPath();
+    context.arc(cloud.x, cloud.y, SPORELING_TUNING.cloudRadius, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.fillStyle = '#ffca83';
+  for (const mote of arena.pollen) {
+    context.beginPath();
+    context.arc(mote.x, mote.y, PLACEHOLDER_POLLEN_RADIUS, 0, Math.PI * 2);
+    context.fill();
+  }
+  for (const enemy of arena.enemies) {
+    context.fillStyle = enemy.staggerRemaining > 0 ? '#9ee7ff' : PLACEHOLDER_ENEMY_COLORS[enemy.kind];
+    context.beginPath();
+    context.arc(enemy.x, enemy.y, PLACEHOLDER_ENEMY_RADIUS, 0, Math.PI * 2);
+    context.fill();
+    if (enemy.telegraph) {
+      context.strokeStyle = '#f9a0ba';
+      context.lineWidth = 1;
+      context.stroke();
+    }
+  }
+}
+
 function render(nowMs: number): void {
   context.fillStyle = '#282e39';
   context.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
@@ -304,6 +379,7 @@ function render(nowMs: number): void {
   const warden = runState.phase === 'playing' && runState.location.kind === 'warden'
     ? runState.location.warden : null;
   if (warden) renderWarden(warden);
+  else if (runState.phase === 'playing' && runState.location.kind === 'room') renderArena(runState.location.arena);
 
   if (swingFlash) {
     const { x, y, angle } = swingFlash;
