@@ -35,8 +35,7 @@
  * exit handoff, without changing the run or arena. The graph, not the trigger
  * placement, decides the next room. All floor indices are zero-based.
  *
- * Exit placement/radius, entry placement, and transition style remain tuning
- * choices; tests use the returned triggers rather than choosing their values.
+ * #47 supersedes the placeholder layout and permits deterministic exclusion nudges.
  * All simulation steps below use the game's fixed 1/60-second tick (#40).
  */
 import { describe, expect, it } from 'vitest';
@@ -79,12 +78,23 @@ describe('live room construction', () => {
       for (const room of floor.rooms) {
         const arena = createArena(room);
         expect(arena.roomId).toBe(room.id);
-        expect(arena.enemies).toEqual(room.enemies.map(({ kind, x, y }) => createEnemy(kind, x * WIDTH, y * HEIGHT)));
+        expect(arena.enemies).toHaveLength(room.enemies.length);
+        const initialEnemies = structuredClone(arena.enemies);
+        for (const [index, spawn] of room.enemies.entries()) {
+          const enemy = arena.enemies[index];
+          const raw = { x: spawn.x * WIDTH, y: spawn.y * HEIGHT };
+          expect(enemy).toMatchObject(createEnemy(spawn.kind, enemy.x, enemy.y));
+          const safe = Math.hypot(raw.x - 40, raw.y - 90) >= 56 &&
+            arena.exits.every(exit => Math.hypot(raw.x - exit.x, raw.y - exit.y) >= 24);
+          if (safe) expect(enemy).toMatchObject(raw);
+          expect(Math.hypot(enemy.x - 40, enemy.y - 90)).toBeGreaterThanOrEqual(56);
+          for (const exit of arena.exits) expect(Math.hypot(enemy.x - exit.x, enemy.y - exit.y)).toBeGreaterThanOrEqual(24);
+        }
         expect(arena.pollen).toEqual([]);
         expect(arena.sporeClouds).toEqual([]);
         // No live mutations leak into the generated world or another room load.
         if (arena.enemies.length) arena.enemies[0].health = 0;
-        expect(createArena(room).enemies).toEqual(room.enemies.map(({ kind, x, y }) => createEnemy(kind, x * WIDTH, y * HEIGHT)));
+        expect(createArena(room).enemies).toEqual(initialEnemies);
       }
     }
     expect(run).toEqual(original);
@@ -215,7 +225,7 @@ describe('directed room exits and ML-09 floor handoff', () => {
           expect(exit.x).toBeLessThanOrEqual(WIDTH);
           expect(exit.y).toBeGreaterThanOrEqual(0);
           expect(exit.y).toBeLessThanOrEqual(HEIGHT);
-          expect(exit.radius).toBeGreaterThan(0);
+          expect(exit.radius).toBe(16);
           player.x = exit.x;
           player.y = exit.y;
           expect(findArenaExit(player, arena)).toEqual(exit);

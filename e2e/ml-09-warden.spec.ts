@@ -19,6 +19,7 @@
  * including when the implementation reuses ML-12's summary-screen element.
  */
 
+import { finishRoomFade } from './room-transition';
 import { expect, test, type Page } from '@playwright/test';
 import { generateRun, type Floor, type Room } from '../src/run';
 
@@ -68,6 +69,7 @@ async function reachShrine(page: Page, floor: Floor, floorIndex: number): Promis
     if (index + 1 < route.length) {
       const exitIndex = room.exits.indexOf(route[index + 1].id);
       await page.locator('#room-exits').getByRole('button', { name: `Exit ${exitIndex + 1}`, exact: true }).click();
+      await finishRoomFade(page);
     }
   }
 }
@@ -87,6 +89,7 @@ test('the floor-three shrine exit leads to the Warden and a finishing swing disp
   await title.getByTestId('seed-input').fill(seed);
   await title.getByTestId('start-run').click();
   await expect(title).toBeHidden();
+  await finishRoomFade(page);
   await expect(victory).toBeHidden();
 
   const choice = ui.getByTestId('shrine-brighten');
@@ -95,12 +98,14 @@ test('the floor-three shrine exit leads to the Warden and a finishing swing disp
   await choice.click();
   await expect(leave).toBeEnabled();
   expect(await leaveShrine(page, firstFloor.endRoomId)).toBe(false);
+  await finishRoomFade(page);
   expect(await arena(page)).toMatchObject({ kind: 'room', floorIndex: 1, roomId: secondFloor.startRoomId });
 
   await reachShrine(page, secondFloor, 1);
   await choice.click();
   await expect(leave).toBeEnabled();
   expect(await leaveShrine(page, secondFloor.endRoomId)).toBe(false);
+  await finishRoomFade(page);
   expect(await arena(page)).toMatchObject({ kind: 'room', floorIndex: 2, roomId: finalFloor.startRoomId });
 
   await reachShrine(page, finalFloor, 2);
@@ -110,6 +115,7 @@ test('the floor-three shrine exit leads to the Warden and a finishing swing disp
   await expect(leave).toBeEnabled();
   // A one-hit fixture at the existing light floor isolates the browser handoff.
   expect(await leaveShrine(page, finalFloor.endRoomId, { meleeOil: 25, health: 1 })).toBe(true);
+  await finishRoomFade(page);
   await expect(victory).toBeHidden();
 
   await page.keyboard.press('Space');

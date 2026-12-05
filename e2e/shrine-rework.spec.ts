@@ -37,6 +37,7 @@
  * for relics with conditional effects (use DESIGN §5 as written).
  * No art dimensions, pixel colors, or animation durations are prescribed.
  */
+import { finishRoomFade } from './room-transition';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createArena } from '../src/arena';
 import { MAX_OIL } from '../src/player';
@@ -118,6 +119,7 @@ async function boot(page: Page, seed = REPLAY_SEED): Promise<Run> {
   await ui(page).getByTestId('seed-input').fill(seed);
   await ui(page).getByTestId('start-run').click();
   await expect(ui(page).getByTestId('title-screen')).toBeHidden();
+  await finishRoomFade(page);
   const world = await page.evaluate(() => (window as unknown as { __ml: Hook }).__ml.getRun());
   expect(world).toEqual(generateRun(seed));
   expect(await oil(page)).toBe(MAX_OIL);
@@ -154,6 +156,7 @@ async function reach(page: Page, world: Run, floorIndex: number, key?: 'Enter' |
       const control = exits(page).getByRole('button', { name: `Exit ${room.exits.indexOf(path[index + 1].id) + 1}`, exact: true });
       if (key) await activate(page, control, key);
       else await control.click();
+      await finishRoomFade(page);
     }
   }
   return path.at(-1)!;
@@ -220,6 +223,7 @@ test('Steady Flame allows low-oil brighten to 80, then Move on at exactly 80', a
   await reach(page, world, 0);
   await offer(page, STEADY).click();
   await leave(page).click();
+  await finishRoomFade(page);
   await spend(page, 7); // 76 - 56 = 20.
   const second = await reach(page, world, 1);
   await assertFirstCard(page, 20, 80);
@@ -227,6 +231,7 @@ test('Steady Flame allows low-oil brighten to 80, then Move on at exactly 80', a
   expect(await oil(page)).toBe(80);
   expect(await held(page)).toEqual([STEADY]);
   await leave(page).click();
+  await finishRoomFade(page);
   const third = await reach(page, world, 2);
   await assertFirstCard(page, 80, 80);
   await first(page).click();
@@ -238,6 +243,7 @@ test('Steady Flame allows low-oil brighten to 80, then Move on at exactly 80', a
     entry(second, 20, 'brighten'), entry(third, 80, 'move-on'),
   ]);
   await leave(page).click();
+  await finishRoomFade(page);
   expect(await arena(page)).toEqual({ kind: 'warden' });
 });
 
@@ -252,6 +258,7 @@ test('at full oil Move on takes nothing, resolves, and unlocks Leave shrine', as
   expect(await held(page)).toEqual([]);
   expect(await log(page)).toEqual([entry(room, 100, 'move-on')]);
   await leave(page).click();
+  await finishRoomFade(page);
   expect(await arena(page)).toMatchObject({ roomId: world.floors[1].startRoomId });
 });
 
@@ -265,6 +272,7 @@ test('Leave shrine is visibly locked with a reason until a choice', async ({ pag
   await first(page).click();
   await expect(leave(page)).toBeEnabled();
   await leave(page).click();
+  await finishRoomFade(page);
   expect(await arena(page)).toMatchObject({ roomId: world.floors[1].startRoomId });
 });
 
@@ -305,6 +313,7 @@ test('walking into the actual shrine exit cannot leave before a choice, but can 
   await assertLocked(page);
   await first(page).click();
   await walkToExit();
+  await finishRoomFade(page);
   expect(await arena(page)).toMatchObject({ roomId: world.floors[1].startRoomId });
 });
 
@@ -313,6 +322,7 @@ test('three ordered cards preview oil 38 and one held relic; Glass Wick confirma
   await reach(page, world, 0);
   await offer(page, EMBER).click();
   await leave(page).click();
+  await finishRoomFade(page);
   // Make exactly 38 through real actions: 7 flares and 3 Ember Trail dashes.
   await emptyEncounter(page);
   await spend(page, 7);
@@ -398,6 +408,7 @@ for (const key of ['Enter', 'Space'] as const) {
       }
       expect(await arena(page)).toMatchObject({ roomId: room.id });
       await activate(page, leave(page), key);
+      await finishRoomFade(page);
     }
     expect(await arena(page)).toEqual({ kind: 'warden' });
   });
@@ -409,6 +420,7 @@ for (const pick of [0, 1]) {
     await reach(page, world, 0);
     await offer(page, LONG).click();
     await leave(page).click();
+    await finishRoomFade(page);
     await emptyEncounter(page);
     const recovery = () => page.evaluate(() => (window as unknown as { __ml: Hook }).__ml.getRelicState().swingRecoveryRemaining);
     // Positive control: a real canvas Space produces Long Chain's recovery.
@@ -434,11 +446,13 @@ for (const pick of [0, 1]) {
       if (index + 1 < path.length) {
         await emptyEncounter(page);
         await spaceOn(exits(page).getByRole('button', { name: `Exit ${room.exits.indexOf(path[index + 1].id) + 1}`, exact: true }));
+        await finishRoomFade(page);
       }
     }
     await spaceOn(first(page));
     await expect(leave(page)).toBeEnabled();
     await spaceOn(leave(page));
+    await finishRoomFade(page);
     expect(await arena(page)).toMatchObject({ roomId: world.floors[2].startRoomId });
     // Verify the same suppression on an actual relic button (both positions
     // across the parameterized runs), not just the first option.
@@ -455,10 +469,12 @@ test('a real re-entry after gated rewind cannot award a second relic or refill a
   const firstRoom = await reach(page, world, 0);
   await first(page).click();
   await leave(page).click();
+  await finishRoomFade(page);
   await spend(page, 4);
   const secondRoom = await reach(page, world, 1);
   await offer(page, GLASS).click();
   await leave(page).click();
+  await finishRoomFade(page);
   await spend(page, 2);
   const thirdRoom = await reach(page, world, 2);
   await first(page).click();
@@ -468,6 +484,7 @@ test('a real re-entry after gated rewind cannot award a second relic or refill a
   // The existing test-only hook moves through the first shrine's exit.
   // Later shrine entries and all choices use the ordinary live controls.
   await page.evaluate(id => (window as unknown as { __ml: Hook }).__ml.leaveShrine(id), firstRoom.id);
+  await finishRoomFade(page);
   expect(await arena(page)).toMatchObject({ roomId: world.floors[1].startRoomId });
   await spend(page, 2);
   await reach(page, world, 1);
@@ -479,6 +496,7 @@ test('a real re-entry after gated rewind cannot award a second relic or refill a
   expect(await oil(page)).toBe(84);
   expect(await held(page)).toEqual([GLASS]);
   await leave(page).click();
+  await finishRoomFade(page);
   await reach(page, world, 2);
   expect(await arena(page)).toMatchObject({ roomId: thirdRoom.id });
   await expect(leave(page)).toBeEnabled();
@@ -496,10 +514,12 @@ test('choice log uses arrival oil bands, survives rewind without another pick an
   const firstRoom = await reach(page, world, 0);
   await offer(page, GLASS).click();
   await leave(page).click();
+  await finishRoomFade(page);
   await spend(page, 5); // mid 44
   const secondRoom = await reach(page, world, 1);
   await offer(page, POLLEN).click();
   await leave(page).click();
+  await finishRoomFade(page);
   await spend(page, 3); // low 20
   const thirdRoom = await reach(page, world, 2);
   await first(page).click();
@@ -515,6 +535,7 @@ test('choice log uses arrival oil bands, survives rewind without another pick an
   expect(await log(page)).toEqual(expected);
   // Rewind to the first resolved shrine's exit and traverse floor two again.
   await page.evaluate(id => (window as unknown as { __ml: Hook }).__ml.leaveShrine(id), firstRoom.id);
+  await finishRoomFade(page);
   expect(await arena(page)).toMatchObject({ roomId: world.floors[1].startRoomId });
   await spend(page, 2);
   await reach(page, world, 1);
@@ -528,6 +549,7 @@ test('choice log uses arrival oil bands, survives rewind without another pick an
   expect(await held(page)).toEqual([GLASS, POLLEN]);
   expect(await log(page)).toEqual(expected);
   await leave(page).click();
+  await finishRoomFade(page);
   await reach(page, world, 2);
   await expect(leave(page)).toBeEnabled();
   await expect(first(page)).toBeDisabled();

@@ -25,6 +25,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { finishRoomFade } from './room-transition';
 import { expect, test, type Page } from '@playwright/test';
 import { preview, type PreviewServer } from 'vite';
 import { MAX_OIL } from '../src/player';
@@ -69,6 +70,7 @@ async function startRun(page: Page, seed: string): Promise<void> {
   await title.getByTestId('seed-input').fill(seed);
   await title.getByTestId('start-run').click();
   await expect(title).toBeHidden();
+  await finishRoomFade(page);
 }
 
 async function boot(page: Page): Promise<Run> {
@@ -112,6 +114,8 @@ async function reachShrine(page: Page, world: Run, floorIndex: number, testHooks
       const exitIndex = room.exits.indexOf(path[index + 1].id);
       expect(exitIndex).toBeGreaterThanOrEqual(0);
       await exits.getByRole('button', { name: `Exit ${exitIndex + 1}`, exact: true }).click();
+      await finishRoomFade(page);
+      if (!testHooks) await page.clock.runFor(Math.ceil(14 * FRAME_MS));
     }
   }
   const shrine = path.at(-1)!;
@@ -179,6 +183,7 @@ async function leaveResolvedShrine(page: Page, world: Run, floorIndex: number): 
   const leave = page.locator('#room-exits').getByRole('button', { name: 'Leave shrine' });
   await expect(leave).toBeEnabled();
   await leave.click();
+  await finishRoomFade(page);
   if (floorIndex + 1 < world.floors.length) {
     expect(await arena(page)).toMatchObject({
       kind: 'room', floorIndex: floorIndex + 1, roomId: world.floors[floorIndex + 1].startRoomId,
@@ -287,11 +292,20 @@ test('plain production bundle never registers window.__ml, including in the shri
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
     await startRun(page, SEED);
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
+    await expect(page.getByRole('button', { name: /^Exit \d+$/ })).toHaveCount(0);
+    // #47: use the UI-only debug flag to keep the production hook-gate
+    // assertion at the shrine without relying on player-facing Exit buttons.
+    await page.goto(url + '?debug=1');
+    await startRun(page, SEED);
+    await expect(page.getByRole('button', { name: 'Exit 1', exact: true })).toBeVisible();
+    await page.clock.runFor(Math.ceil(14 * FRAME_MS));
     await reachShrine(page, generateRun(SEED), 0, false);
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
     await brightenControl(page).click(); // full-oil Move on
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
+    await expect(page.getByRole('button', { name: 'Leave shrine' })).toBeVisible();
     await page.getByRole('button', { name: 'Leave shrine' }).click();
+    await page.clock.runFor(Math.ceil(14 * FRAME_MS));
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
   } finally {
     await server?.close();

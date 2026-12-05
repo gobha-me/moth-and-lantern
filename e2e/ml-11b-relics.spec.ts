@@ -46,6 +46,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { finishRoomFade } from './room-transition';
 import { expect, test, type Page } from '@playwright/test';
 import { preview, type PreviewServer } from 'vite';
 import { SWING_ARC } from '../src/combat';
@@ -156,6 +157,7 @@ async function startRun(page: Page, seed: string): Promise<void> {
   await title.getByTestId('seed-input').fill(seed);
   await title.getByTestId('start-run').click();
   await expect(title).toBeHidden();
+  await finishRoomFade(page);
 }
 
 async function boot(page: Page, seed: string): Promise<Run> {
@@ -195,6 +197,8 @@ async function reachShrine(page: Page, world: Run, floorIndex: number, withHooks
       const exitIndex = room.exits.indexOf(route[index + 1].id);
       expect(exitIndex).toBeGreaterThanOrEqual(0);
       await exits.getByRole('button', { name: `Exit ${exitIndex + 1}`, exact: true }).click();
+      await finishRoomFade(page);
+      if (!withHooks) await page.clock.runFor(Math.ceil(14 * FRAME_MS));
     }
   }
   return route.at(-1)!;
@@ -215,6 +219,7 @@ async function leaveShrine(page: Page, world: Run, floorIndex: number): Promise<
   const state = await arena(page);
   if (state?.kind === 'room' && state.roomId === world.floors[floorIndex].endRoomId) {
     await page.locator('#room-exits').getByRole('button', { name: 'Leave shrine' }).click();
+    await finishRoomFade(page);
   }
   expect(await arena(page)).toMatchObject({
     kind: 'room', floorIndex: floorIndex + 1, roomId: world.floors[floorIndex + 1].startRoomId,
@@ -252,6 +257,8 @@ async function dash(page: Page): Promise<void> {
 // hit must still resolve). A fresh enemy starts inside melee and the player
 // does not move or dash. One completed lunge is exactly one contact hit.
 async function contactHit(page: Page): Promise<void> {
+  await arrange(page);
+  await advance(page, 38); // expire entry and previous discrete-hit grace before a new fixture
   const { player } = await roomState(page);
   await arrange(page, {
     enemies: [{ kind: 'stinger', ...offset(player, STINGER_TUNING.meleeRadius / 2) }], pollen: [],
@@ -482,6 +489,7 @@ test('Petal Shield absorbs one real contact hit per room and is restored on ente
   expect(next.type).not.toBe('shrine');
   const exitIndex = path[0].exits.indexOf(next.id);
   await page.locator('#room-exits').getByRole('button', { name: `Exit ${exitIndex + 1}`, exact: true }).click();
+  await finishRoomFade(page);
   expect(await roomState(page)).toMatchObject({ roomId: next.id, floorIndex: 1 });
   expect((await effects(page)).petalShieldUsed).toBe(false);
 
@@ -590,6 +598,13 @@ test('plain production bundle never exposes window.__ml, including after a real 
     const seed = 'ml11b-plain';
     await startRun(page, seed);
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
+    await expect(page.getByRole('button', { name: /^Exit \d+$/ })).toHaveCount(0);
+    // #47: use the UI-only debug flag to keep the production hook-gate
+    // assertion at the shrine without relying on player-facing Exit buttons.
+    await page.goto(url + '?debug=1');
+    await startRun(page, seed);
+    await expect(page.getByRole('button', { name: 'Exit 1', exact: true })).toBeVisible();
+    await page.clock.runFor(Math.ceil(14 * FRAME_MS));
     const shrine = await reachShrine(page, generateRun(seed), 0, false);
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
     await offer(page, shrine.shrineOffers[0]).click();

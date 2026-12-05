@@ -284,6 +284,7 @@ describe('Dew Reservoir and Petal Shield', () => {
     const player = playerWith([DEW]);
     relics.storeReservoirOil(player, 20);
     combat.applyOilEvent(player, 'enemy-contact');
+    ticks(player, emptyArena(), 25); // allow discrete hit grace to expire
     combat.applyOilEvent(player, 'enemy-projectile');
     expect(player.oil).toBe(36);
     expect(relics.getRelicState(player).storedOil).toBe(20);
@@ -317,6 +318,7 @@ describe('Dew Reservoir and Petal Shield', () => {
     expect(player.oil).toBe(40);
     expect(relics.getRelicState(player).petalShieldUsed).toBe(true);
 
+    ticks(player, emptyArena(), 25);
     relics.resetPetalShieldForRoom(player);
     expect(relics.getRelicState(player).petalShieldUsed).toBe(false);
     combat.applyHit(player, 12);
@@ -332,6 +334,7 @@ describe('Dew Reservoir and Petal Shield', () => {
     expect(player.oil).toBe(60);
     expect(relics.getRelicState(player).storedOil).toBe(8);
     expect(relics.getRelicState(player).petalShieldUsed).toBe(true);
+    ticks(player, emptyArena(), 25);
     combat.applyOilEvent(player, 'enemy-contact');
     expect(player.oil).toBe(48);
     expect(relics.getRelicState(player).storedOil).toBe(8);
@@ -477,6 +480,7 @@ describe('Pollen Chorus', () => {
       expect(player.oil).toBe(56);
       combat.applyOilEvent(player, 'enemy-contact');
       expect(player.oil).toBe(44);
+      ticks(player, emptyArena(), 25); // allow discrete hit grace to expire
       combat.applyOilEvent(player, 'enemy-projectile');
       expect(player.oil).toBe(32);
     }

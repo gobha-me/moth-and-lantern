@@ -95,6 +95,7 @@ describe('oil zero ends the run', () => {
     expect(player.oil).toBe(1);
     expect(player.runEnded).toBe(false);
 
+    for (let i = 0; i < 25; i++) stepPlayer(player, { moveX: 0, moveY: 0 }, DT);
     applyHit(player, 12);
     expect(player.oil).toBe(0);
     expect(player.runEnded).toBe(true);
