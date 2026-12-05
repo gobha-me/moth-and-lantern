@@ -138,11 +138,15 @@ export function createRunMenu(
     return seedInput.value.trim() ? seedInput.value : initialSeed;
   }
 
+  function startRandomRun(): void {
+    startRun(randomSeed(enteredSeed()));
+  }
+
   requireElement('form').addEventListener('submit', (event) => {
     event.preventDefault();
     startRun(enteredSeed());
   });
-  requireElement('[data-testid="random-seed"]').addEventListener('click', () => startRun(randomSeed(enteredSeed())));
+  requireElement('[data-testid="random-seed"]').addEventListener('click', startRandomRun);
   restartButton.addEventListener('click', restartRun);
 
   function updateShrine(shrine: ShrineState, player: Player, choice?: ShrineChoiceRecord): void {
@@ -273,7 +277,7 @@ export function createRunMenu(
   }
 
   return {
-    enteredSeed,
+    startRandomRun,
     hide() {
       title.hidden = true;
       summary.hidden = true;

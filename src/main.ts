@@ -284,9 +284,13 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (runState.phase === 'title') {
-    if (event.code !== 'KeyE' || event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
-      event.target instanceof HTMLInputElement) return;
-    startRun(menu.enteredSeed());
+    // Leave Enter on the seed field and buttons to their native form actions.
+    if (event.key === 'Enter' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      menu.startRandomRun();
+    }
+    return;
   }
 
   if (runState.phase !== 'playing' || player.runEnded) return;
