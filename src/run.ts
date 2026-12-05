@@ -1,4 +1,5 @@
 import { mulberry32 } from './random';
+import type { RelicId } from './relics';
 
 export type RoomType = 'combat' | 'hazard' | 'shrine' | 'quiet';
 export type EnemyKind = 'stinger' | 'sporeling' | 'lurewing' | 'dewleech';
@@ -35,11 +36,10 @@ export interface Run {
 }
 
 const ENEMY_KINDS: readonly EnemyKind[] = ['stinger', 'sporeling', 'lurewing', 'dewleech'];
-const SHRINE_OFFER_IDS = [
-  'relic-placeholder-1',
-  'relic-placeholder-2',
-  'relic-placeholder-3',
-  'relic-placeholder-4',
+// Placeholder pool: offer only implemented relics in wave A. Repeat offers
+// across shrines are allowed; membership-based effects do not compound copies.
+const PLACEHOLDER_SHRINE_OFFER_IDS: readonly RelicId[] = [
+  'glass-wick', 'nightcloak', 'steady-flame', 'black-glass',
 ];
 const EXTRA_ROOM_PATHS = [
   null,
@@ -99,10 +99,10 @@ function generateFloor(floorIndex: number, random: () => number): Floor {
         ...randomPosition(random),
       }));
     } else if (type === 'shrine') {
-      const first = randomIndex(random, SHRINE_OFFER_IDS.length);
-      const offset = 1 + randomIndex(random, SHRINE_OFFER_IDS.length - 1);
-      const second = (first + offset) % SHRINE_OFFER_IDS.length;
-      room.shrineOffers.push(SHRINE_OFFER_IDS[first], SHRINE_OFFER_IDS[second]);
+      const first = randomIndex(random, PLACEHOLDER_SHRINE_OFFER_IDS.length);
+      const offset = 1 + randomIndex(random, PLACEHOLDER_SHRINE_OFFER_IDS.length - 1);
+      const second = (first + offset) % PLACEHOLDER_SHRINE_OFFER_IDS.length;
+      room.shrineOffers.push(PLACEHOLDER_SHRINE_OFFER_IDS[first], PLACEHOLDER_SHRINE_OFFER_IDS[second]);
     } else if (type === 'quiet') {
       room.dewdrops.push(randomPosition(random));
     }

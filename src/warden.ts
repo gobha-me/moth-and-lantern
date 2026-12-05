@@ -1,6 +1,6 @@
 import { applyOilEvent, changeOil, swing } from './combat';
 import type { SporeCloud } from './flare';
-import { lightRadiusForOil } from './lighting';
+import { effectiveLightRadius } from './lighting';
 import type { Player } from './player';
 
 export interface Warden {
@@ -43,7 +43,7 @@ export function createWarden(x: number, y: number): Warden {
 
 export function getWardenPetals(player: Player): 'closed' | 'open' {
   // Placeholder at equality: the petals close.
-  return lightRadiusForOil(player.oil) >= WARDEN_TUNING.brightRadius ? 'closed' : 'open';
+  return effectiveLightRadius(player.oil, player.relics ?? []) >= WARDEN_TUNING.brightRadius ? 'closed' : 'open';
 }
 
 export function getWardenOutcome(player: Player, warden: Warden): 'fighting' | 'won' | 'lost' {
