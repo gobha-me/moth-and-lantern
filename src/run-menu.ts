@@ -1,3 +1,4 @@
+import { renderControlsRows, type ControlsDevice } from './controls-prompt';
 import type { Player } from './player';
 import type { Room } from './run';
 import { getRelicState, hasRelic, oilCap, RELICS, shrineWarning } from './relics';
@@ -120,6 +121,9 @@ export function createRunMenu(
   debugExitButtons: boolean,
 ) {
   const title = requireElement('[data-testid="title-screen"]');
+  const controlsBlock = requireElement('[data-testid="controls-block"]');
+  const startPrompt = requireElement('[data-testid="start-prompt"]');
+  const randomButton = requireElement<HTMLButtonElement>('[data-testid="random-seed"]');
   const summary = requireElement('[data-testid="summary-screen"]');
   const summaryTitle = requireElement('#summary-title');
   const deathTitle = summaryTitle.textContent;
@@ -147,9 +151,19 @@ export function createRunMenu(
     event.preventDefault();
     startRun(enteredSeed());
   });
-  requireElement('[data-testid="random-seed"]').addEventListener('click', startRandomRun);
+  randomButton.addEventListener('click', startRandomRun);
   restartButton.addEventListener('click', restartRun);
   requireElement('[data-testid="replay-seed"]').addEventListener('click', replaySeed);
+
+  function updateTitleDevice(device: ControlsDevice): void {
+    if (title.hidden || controlsBlock.dataset.device === device) return;
+    renderControlsRows(controlsBlock, device);
+    const confirmKey = device === 'both' ? 'Enter or A' : device === 'keyboard' ? 'Enter' : 'A';
+    startPrompt.textContent = `Press ${confirmKey} to light the lantern`;
+  }
+
+  updateTitleDevice('both');
+  randomButton.focus();
 
   function activePanel(): HTMLElement | null {
     if (!title.hidden) return title;
@@ -347,6 +361,7 @@ export function createRunMenu(
 
   return {
     startRandomRun,
+    updateTitleDevice,
     activePanel,
     focusActiveControl,
     navigate,

@@ -7,11 +7,11 @@
  *
  * Ambiguities: "no prior click or focus call" is tested on the untouched
  * cold document; explicit canvas/button focus is tested separately.
- * Space and movement/E non-starts are tested outside form controls: #70
- * also preserves native Space activation of a focused button. Repeat and
- * modifier guards are tested on the unfocused title, not on native form
- * controls. No Shift+Enter, focus-transfer, prompt wording, or random-seed
- * encoding policy is added. "Press E" means the E key, not the prefix of
+ * Movement/E non-starts are tested on the cold title. C3 focuses the primary
+ * on load, so Space non-start is tested outside form controls: #70 preserves
+ * native Space activation of a focused button. Repeat and modifier guards
+ * are tested on the cold title. No Shift+Enter or random-seed encoding policy
+ * is added. "Press E" means the E key, not the prefix of
  * "Press Enter". Flare has no standalone active flag in the existing hooks:
  * check oil, enemy stagger, decoys and the normal full-oil light radius.
  */
@@ -100,10 +100,7 @@ test('cold load: Enter alone starts exactly one fresh random run with no flare',
   await load(page);
   const displayedSeed = await page.getByTestId('seed-input').inputValue();
   // Observing focus does not move it; no click, fill or focus call on this path.
-  expect(await page.evaluate(() => document.activeElement === document.body ||
-    document.activeElement === document.documentElement ||
-    document.activeElement === document.querySelector('#game-canvas') ||
-    document.activeElement === null)).toBe(true);
+  await expect(page.getByTestId('random-seed')).toBeFocused();
 
   await page.keyboard.press('Enter');
   expect(await expectStartedOnce(page)).not.toBe(displayedSeed);
@@ -121,7 +118,7 @@ test('Enter with canvas focus starts a fresh random run, not the edited seed', a
   expect(started).not.toBe(originalSeed);
 });
 
-test('Enter on the focused Random run button starts exactly one random run', async ({ page }) => {
+test('Enter on the focused Light the lantern button starts exactly one random run', async ({ page }) => {
   await load(page);
   const displayedSeed = await page.getByTestId('seed-input').inputValue();
   const random = page.getByTestId('random-seed');
@@ -151,11 +148,12 @@ test('E on the untouched title neither starts a run nor spends oil', async ({ pa
   await expectNoStart(page);
 });
 
-test('WASD, arrows and Space on the untouched title never start a run', async ({ page }) => {
+test('WASD and arrows on the untouched title, and Space outside form controls, never start a run', async ({ page }) => {
   await load(page);
   for (const key of ['KeyW', 'KeyA', 'KeyS', 'KeyD',
     'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'Space']) {
     await test.step(key, async () => {
+      if (key === 'Space') await page.locator('#game-canvas').focus();
       await page.keyboard.press(key);
       await page.clock.runFor(50);
       await expectNoStart(page);
@@ -190,7 +188,7 @@ test('repeat and Ctrl/Alt/Meta+Enter do not start a run on the title', async ({ 
 test('title shows an Enter start hint, not the obsolete E-start hint', async ({ page }) => {
   await load(page);
   const title = page.getByTestId('title-screen');
-  await expect.soft(title).toContainText(/\bEnter\b/i);
+  await expect.soft(title.getByTestId('start-prompt')).toHaveText('Press Enter or A to light the lantern');
   await expect.soft(title).not.toContainText(/\bPress\s+E\b/i);
 });
 

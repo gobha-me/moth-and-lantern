@@ -102,6 +102,9 @@
       .run-stats dt { color: #bab7c6; }
       .run-stats dd { margin: 0; overflow-wrap: anywhere; }
       .run-seed { white-space: break-spaces; }
+      /* Placeholder title copy grouping; final layout and type sizes are C4 (#65). */
+      .title-copy { display: grid; gap: 0.75rem; }
+      .controls-other-device { opacity: 0.65; }
     </style>
   </head>
   <body>
@@ -109,21 +112,30 @@
       <canvas id="game-canvas" width="320" height="180" aria-label="Game world" tabindex="-1"></canvas>
       <div id="ui-layer" aria-live="polite">
         <nav id="room-exits" aria-label="Room exits" hidden></nav>
-        <!-- Placeholder copy for the title and run summary. -->
+        <!-- Title copy: DESIGN §7a ml.title. Summary copy remains a placeholder. -->
         <section class="run-screen" data-testid="title-screen" aria-labelledby="game-title">
           <div class="run-panel">
             <h1 id="game-title">Moth &amp; Lantern</h1>
+            <div class="title-copy">
+              <p data-testid="title-premise">The garden has gone dark. You carry the last lantern, and its light is your life.</p>
+              <div data-testid="title-goal">
+                <strong>GOAL</strong>
+                <p>Reach the shrine on every floor.</p>
+                <p>Beat the Moonflower Warden on floor 3.</p>
+              </div>
+              <div data-testid="controls-block"></div>
+              <p data-testid="start-prompt"></p>
+            </div>
             <form>
               <label>
                 Seed
                 <input data-testid="seed-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" />
               </label>
               <div class="run-actions">
-                <button class="primary-action" data-testid="random-seed" type="button">Random run</button>
+                <button class="primary-action" data-testid="random-seed" type="button">Light the lantern</button>
                 <button data-testid="start-run" type="submit">Start with seed</button>
               </div>
             </form>
-            <p>Press Enter to start a random run.</p>
             <dl class="run-stats" id="run-history" hidden>
               <div><dt>Last seed</dt><dd class="run-seed" data-testid="last-seed"></dd></div>
               <div><dt>Best floor</dt><dd data-testid="best-floor"></dd></div>
