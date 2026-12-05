@@ -19,7 +19,7 @@ function placeholderShieldStorageDebit(stored: number, drain: number): number {
 }
 
 const SWING_DAMAGE = 10;
-const SWING_COSINE = Math.cos(SWING_ARC.halfAngle);
+export const ENEMY_HITTABLE_RADIUS = 7;
 
 const OIL_CHANGES = {
   'enemy-contact': -12,
@@ -47,7 +47,19 @@ interface Enemy {
   health: number;
 }
 
-export function swing(player: Player, enemies: readonly Enemy[]): void {
+// Distance from the centre to the closed finite sector, in facing-local coordinates.
+function sectorDistance(forward: number, lateral: number, distance: number, reach: number): number {
+  const cosine = Math.cos(SWING_ARC.halfAngle);
+  if (forward >= distance * cosine) return Math.max(0, distance - reach);
+  const sine = Math.sin(SWING_ARC.halfAngle);
+  // Outside the wedge, the nearest point lies on the nearer straight edge.
+  // Clamping its projection to [0, reach] includes both the apex and corner.
+  const side = Math.abs(lateral);
+  const along = Math.max(0, Math.min(reach, forward * cosine + side * sine));
+  return Math.hypot(forward - along * cosine, side - along * sine);
+}
+
+export function swing(player: Player, enemies: readonly Enemy[], hittableRadius = ENEMY_HITTABLE_RADIUS): void {
   const state = getRelicState(player);
   if (player.runEnded || state.swingRecoveryRemaining > 0) return;
   const held = player.relics ?? [];
@@ -60,7 +72,13 @@ export function swing(player: Player, enemies: readonly Enemy[]): void {
     const distance = Math.hypot(dx, dy);
     const forward = dx * player.facingX + dy * player.facingY;
 
-    if (distance <= reach && forward >= distance * SWING_COSINE) {
+    const lateral = dy * player.facingX - dx * player.facingY;
+    // Keep the boss's original point-target predicate exactly. For regular
+    // bodies allow only a tiny floating-point tolerance at tangency.
+    const hit = hittableRadius === 0
+      ? distance <= reach && forward >= distance * Math.cos(SWING_ARC.halfAngle)
+      : sectorDistance(forward, lateral, distance, reach) <= hittableRadius + 8 * Number.EPSILON * Math.max(distance, reach);
+    if (hit) {
       enemy.health -= damage;
     }
   }

@@ -1,0 +1,63 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "dewleech",
+ "cell": [
+  24,
+  24
+ ],
+ "anchor": [
+  12,
+  12
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "dewleech.png (draw before applyLighting)",
+  "glow": "dewleech-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "idle": {
+   "row": 0,
+   "frames": 2,
+   "fps": 3,
+   "loop": true
+  },
+  "move": {
+   "row": 1,
+   "frames": 4,
+   "fps": 6,
+   "loop": true
+  },
+  "reach": {
+   "row": 2,
+   "frames": 3,
+   "fps": 8.5,
+   "loop": false,
+   "telegraph": "reach 0.35 s"
+  },
+  "latched": {
+   "row": 3,
+   "frames": 2,
+   "fps": 3,
+   "loop": true,
+   "latch_offset": [
+    0,
+    2
+   ]
+  },
+  "hit": {
+   "row": 4,
+   "frames": 1,
+   "fps": 1,
+   "loop": false
+  },
+  "death": {
+   "row": 5,
+   "frames": 5,
+   "fps": 10,
+   "loop": false
+  }
+ },
+ "notes": "Anchor = enemy (x, y). reach = the 0.35 s latch telegraph (front stretches, bone sucker ring); hold the last frame. latched: draw at the PLAYER anchor + latch_offset, over the moth; glow layer = cold celadon segments that breathe at 3 fps by about 5 percent. The borrowed light itself is dewleech-glow-cutout (visual only, Arete #47)."
+}

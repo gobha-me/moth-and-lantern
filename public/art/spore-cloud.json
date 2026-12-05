@@ -1,0 +1,28 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "spore-cloud",
+ "cell": [
+  52,
+  52
+ ],
+ "anchor": [
+  26,
+  26
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "spore-cloud.png (draw before applyLighting)",
+  "glow": "spore-cloud-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "cloud": {
+   "row": 0,
+   "frames": 4,
+   "fps": 4,
+   "loop": true
+  }
+ },
+ "notes": "Anchor = cloud centre. Radius 24 (SPORELING_TUNING.cloudRadius). Drains while you are inside; the dotted rim marks the exact edge. Flare pushes it (draw at its new centre)."
+}

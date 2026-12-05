@@ -124,6 +124,7 @@ export function createRunMenu(
   const controlsBlock = requireElement('[data-testid="controls-block"]');
   const startPrompt = requireElement('[data-testid="start-prompt"]');
   const randomButton = requireElement<HTMLButtonElement>('[data-testid="random-seed"]');
+  const startButton = requireElement<HTMLButtonElement>('[data-testid="start-run"]');
   const summary = requireElement('[data-testid="summary-screen"]');
   const summaryTitle = requireElement('#summary-title');
   const deathTitle = summaryTitle.textContent;
@@ -360,6 +361,18 @@ export function createRunMenu(
   }
 
   return {
+    setLoading(loading: boolean) {
+      randomButton.disabled = loading;
+      startButton.disabled = loading;
+      if (loading) startPrompt.textContent = 'Loading…';
+      else {
+        // Refresh the original title hint and restore cold-load focus without
+        // stealing focus from the seed field if the player has selected it.
+        delete controlsBlock.dataset.device;
+        updateTitleDevice('both');
+        if (document.activeElement === document.body) randomButton.focus();
+      }
+    },
     startRandomRun,
     updateTitleDevice,
     activePanel,

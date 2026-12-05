@@ -1,3 +1,5 @@
+import { loadArtPack, flameRow, type PoolEdgeSpec } from './art';
+import { ArtScene } from './art-scene';
 import { createArena, findArenaExit, flareArena, resolveRoomExit, stepArena, swingArena, PLACEHOLDER_ROOM_ENTRY, type Arena } from './arena';
 import { changeOil, SWING_ARC } from './combat';
 import { createEnemy, getDewleechGlow, SPORELING_TUNING, type PollenMote } from './enemies';
@@ -5,7 +7,7 @@ import { flare } from './flare';
 import { readKeyboard } from './input';
 import { hasGamepadActivity, isStandardGamepad, readGamepad, readMenuNavigation, snapshotGamepad, type MenuNavigationState } from './gamepad';
 import { createLightingMask } from './lighting';
-import { ageGraceTimer, createPlayer, ENTRY_GRACE_SECONDS, stepPlayer, type Player } from './player';
+import { ageGraceTimer, createPlayer, ENTRY_GRACE_SECONDS, PLAYER_HURTBOX_RADIUS, stepPlayer, type Player } from './player';
 import {
   getRelicState, oilCap, resetRoomRelicEffects, storeReservoirOil, swingReachMultiplier,
   PLACEHOLDER_EMBER_TRAIL_RADIUS, type Point, type RelicState,
@@ -28,14 +30,11 @@ const NATIVE_WIDTH = 320;
 const NATIVE_HEIGHT = 180;
 const FIXED_DT = 1 / 60;
 const MAX_CATCH_UP_MS = 100;
-const PLAYER_RADIUS = 4;
 const ROOM_FADE_SECONDS = 0.2;
 const PLACEHOLDER_INITIAL_RUN_FADE = false;
 const PLACEHOLDER_INITIAL_RUN_ENTRY_GRACE = true;
 // Held movement resumes after the fade; one-shot inputs during it are dropped.
 const PLACEHOLDER_DISCARD_ACTIONS_DURING_FADE = true;
-const PLACEHOLDER_FLICKER_PERIOD_SECONDS = 0.1;
-const PLACEHOLDER_FLICKER_DIM_ALPHA = 0.35;
 const PLACEHOLDER_FADE_COLOR = '#000';
 const DEBUG_EXIT_BUTTONS = import.meta.env.VITE_TEST_HOOKS === '1' ||
   new URLSearchParams(window.location.search).get('debug') === '1';
@@ -62,6 +61,8 @@ declare global {
   interface Window {
     __ml?: {
       getOil(): number;
+      getPlayerPosition(): Point;
+      getArtState(): { ready: boolean; loaded: boolean; flameRow: string };
       getInputState(): { lastDevice: 'keyboard' | 'gamepad' | null; swingCount: number };
       getLightRadius(): number;
       arrangeRelicTestEncounter(fixture: {
@@ -141,6 +142,11 @@ let accumulator = 0;
 let playerFlickering = false;
 let dewleechGlowDrawn = false;
 const reachedShrines = new Set<string>();
+let artScene: ArtScene | null = null;
+let artReady = false;
+let poolEdge: PoolEdgeSpec | null = null;
+let deathStartedAt: number | null = null;
+let lastPlaceholderSwingFx = -Infinity;
 let swingFlash: { x: number; y: number; angle: number; remaining: number } | undefined;
 
 const menu = createRunMenu(startRun, restartRun, replaySeed, takeRoomExit, chooseShrine, pourReservoir, DEBUG_EXIT_BUTTONS);
@@ -250,6 +256,7 @@ function resetPadLifecycle(event: GamepadEvent): void {
 }
 
 function startRun(seed: string): void {
+  if (!artReady) return;
   latchPadActions();
   const world = generateRun(seed);
   shrineChoices.clear();
@@ -264,7 +271,10 @@ function startRun(seed: string): void {
   dewleechGlowDrawn = false;
   clearGameInput();
   swingFlash = undefined;
+  lastPlaceholderSwingFx = -Infinity;
   swingCount = 0;
+  deathStartedAt = null;
+  artScene?.reset();
   const floor = world.floors[0];
   const room = floor.rooms.find((candidate) => candidate.id === floor.startRoomId)!;
   const location = createRoomLocation(0, room);
@@ -293,8 +303,9 @@ function setLastDevice(device: 'keyboard' | 'gamepad'): void {
 }
 
 function requestFlare(): void {
-  if (runState.phase !== 'playing' || player.runEnded) return;
+  if (!artReady || runState.phase !== 'playing' || player.runEnded) return;
   const { location } = runState;
+  artScene?.trigger('flare', simulationTicks * FIXED_DT, player);
   if (location.kind === 'warden') flare(player, [], location.warden.sporeClouds);
   else {
     flareArena(player, location.arena);
@@ -352,6 +363,7 @@ function beginRoomTransition(): void {
   dashRequested = false;
   swingRequested = false;
   swingFlash = undefined;
+  artScene?.reset();
   fadeRemaining = ROOM_FADE_SECONDS;
 }
 
@@ -389,10 +401,14 @@ function takeRoomExit(exitId: string | null): Warden | null {
 }
 
 window.addEventListener('click', (event) => {
-  if (event.isTrusted && event.target instanceof Element &&
+  if (artReady && event.isTrusted && event.target instanceof Element &&
       event.target.closest('#ui-layer button, #ui-layer input')) setLastDevice('keyboard');
 }, { capture: true });
 window.addEventListener('keydown', (event) => {
+  if (!artReady) {
+    if (event.key === 'Enter' || (!(event.target instanceof HTMLInputElement) && GAME_KEYS.has(event.code))) event.preventDefault();
+    return;
+  }
   setLastDevice('keyboard');
   if (event.defaultPrevented || event.isComposing) return;
 
@@ -451,6 +467,8 @@ const applyLighting = createLightingMask(context);
 if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
   window.__ml = {
     getOil: () => player.oil,
+    getPlayerPosition: () => ({ x: player.x, y: player.y }),
+    getArtState: () => ({ ready: artReady, loaded: artScene !== null, flameRow: flameRow(player.oil) }),
     getInputState: () => ({ lastDevice, swingCount }),
     getLightRadius: () => lastLightRadius,
     arrangeRelicTestEncounter(fixture) {
@@ -519,7 +537,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
       } finally {
         context.restore();
       }
-      applyLighting(oil, NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2);
+      applyLighting(oil, NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2, [], null, null, poolEdge);
     },
   };
 }
@@ -543,12 +561,16 @@ function update(dt: number): void {
   simulationTicks++;
   const { location } = runState;
 
+  const before = { x: player.x, y: player.y };
+  const enemiesBefore = location.kind === 'room' ? [...location.arena.enemies] : [];
+  const wasDashing = player.dashRemaining > 0;
   const keyboard = readKeyboard(heldKeys);
   stepPlayer(player, {
     moveX: Math.sign(keyboard.moveX + padMove.moveX),
     moveY: Math.sign(keyboard.moveY + padMove.moveY),
     dash: dashRequested,
   }, dt);
+  if (!wasDashing && player.dashRemaining > 0) artScene?.trigger('dash', simulationTicks * FIXED_DT, player);
   dashRequested = false;
 
   player.x = Math.max(PLAYER_MARGIN, Math.min(NATIVE_WIDTH - PLAYER_MARGIN, player.x));
@@ -560,21 +582,29 @@ function update(dt: number): void {
   }
   if (swingRequested && getRelicState(player).swingRecoveryRemaining === 0) {
     swingCount++;
+    artScene?.trigger('swing', simulationTicks * FIXED_DT, player);
     if (location.kind === 'warden') swingAtWarden(player, location.warden);
     else swingArena(player, location.arena);
-    swingFlash = {
-      x: player.x,
-      y: player.y,
-      angle: Math.atan2(player.facingY, player.facingX),
-      remaining: SWING_FLASH_SECONDS,
-    };
+    if (!artScene && simulationTicks * FIXED_DT - lastPlaceholderSwingFx >= 1 / 3 - 1e-9) {
+      lastPlaceholderSwingFx = simulationTicks * FIXED_DT;
+      swingFlash = {
+        x: player.x,
+        y: player.y,
+        angle: Math.atan2(player.facingY, player.facingX),
+        remaining: SWING_FLASH_SECONDS,
+      };
+    }
     swingRequested = false;
   }
   if (!PLACEHOLDER_BUFFER_SWING_INPUT) swingRequested = false;
-  if (location.kind === 'warden') stepWarden(player, location.warden, dt);
+  if (location.kind === 'warden') {
+    stepWarden(player, location.warden, dt);
+    artScene?.step(simulationTicks * FIXED_DT, player, before, [], []);
+  }
   else {
     stepArena(player, location.arena, dt);
     syncShrineOil(location);
+    artScene?.step(simulationTicks * FIXED_DT, player, before, location.arena.enemies, enemiesBefore);
     const exit = findArenaExit(player, location.arena);
     if (exit) takeRoomExit(exit.destinationRoomId);
   }
@@ -599,6 +629,7 @@ function updateRunFlow(nowMs: number): void {
         runState = { phase: 'summary', world };
         menu.showSummary(result, 'won');
       } else {
+        deathStartedAt = nowMs;
         runState = { phase: 'dying', world, endedAt: nowMs, result };
       }
     }
@@ -691,15 +722,23 @@ function renderArena(arena: Arena): void {
 }
 
 function render(nowMs: number): void {
-  context.fillStyle = '#282e39';
-  context.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+  const now = simulationTicks * FIXED_DT;
+  if (artScene) artScene.floor();
+  else {
+    context.fillStyle = '#282e39';
+    context.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+  }
 
   const warden = runState.phase === 'playing' && runState.location.kind === 'warden'
     ? runState.location.warden : null;
   if (warden) renderWarden(warden);
-  else if (runState.phase === 'playing' && runState.location.kind === 'room') renderArena(runState.location.arena);
+  else if (runState.phase === 'playing' && runState.location.kind === 'room') {
+    const { arena, floorIndex, room, shrine } = runState.location;
+    if (artScene) artScene.arena(arena, runState.world, floorIndex, room, shrine !== null && isShrineResolved(shrine), player, now);
+    else renderArena(arena);
+  }
 
-  if (swingFlash) {
+  if (!artScene && swingFlash) {
     const { x, y, angle } = swingFlash;
     const { reach, halfAngle } = SWING_ARC;
     context.beginPath();
@@ -713,26 +752,30 @@ function render(nowMs: number): void {
   const y = Math.round(player.y);
   playerFlickering = runState.phase === 'playing' &&
     (player.entryGraceRemaining > 0 || player.hitGraceRemaining > 0);
-  if (playerFlickering && Math.floor(simulationTicks * FIXED_DT / (PLACEHOLDER_FLICKER_PERIOD_SECONDS / 2)) % 2 === 0) {
-    context.globalAlpha = PLACEHOLDER_FLICKER_DIM_ALPHA;
-  }
-  context.fillStyle = player.dashRemaining > 0 ? '#9ee7ff' : '#e6ddcb';
-  context.fillRect(x - PLAYER_RADIUS, y - PLAYER_RADIUS, PLAYER_RADIUS * 2, PLAYER_RADIUS * 2);
-  if (runState.phase !== 'summary') {
-    if (runState.phase === 'dying') {
-      context.globalAlpha = Math.max(0, 1 - (nowMs - runState.endedAt) / PLACEHOLDER_DEATH_ANIMATION_MS);
+  if (artScene) {
+    artScene.player(player, now, playerFlickering, deathStartedAt === null ? null : (nowMs - deathStartedAt) / 1000);
+    if (runState.phase === 'playing' && runState.location.kind === 'room') artScene.latched(runState.location.arena, player, now);
+  } else {
+    context.globalAlpha = playerFlickering ? 0.55 : 1;
+    context.fillStyle = player.dashRemaining > 0 ? '#9ee7ff' : '#e6ddcb';
+    context.fillRect(x - PLAYER_HURTBOX_RADIUS, y - PLAYER_HURTBOX_RADIUS, PLAYER_HURTBOX_RADIUS * 2, PLAYER_HURTBOX_RADIUS * 2);
+    if (runState.phase !== 'summary') {
+      if (runState.phase === 'dying') context.globalAlpha = Math.max(0, 1 - (nowMs - runState.endedAt) / PLACEHOLDER_DEATH_ANIMATION_MS);
+      context.fillStyle = '#ffb74d';
+      context.fillRect(x + Math.round(player.facingX * 6) - 1, y + Math.round(player.facingY * 6) - 1, 2, 2);
     }
-    context.fillStyle = '#ffb74d';
-    context.fillRect(x + Math.round(player.facingX * 6) - 1, y + Math.round(player.facingY * 6) - 1, 2, 2);
+    context.globalAlpha = 1;
   }
-  context.globalAlpha = 1;
 
   const glow = runState.phase === 'playing' && runState.location.kind === 'room'
     ? getDewleechGlow(player, runState.location.arena) : null;
-  lastLightRadius = applyLighting(player.oil, x, y, player.relics, glow);
+  lastLightRadius = applyLighting(player.oil, x, y, player.relics, glow, artScene?.art, poolEdge);
+  artScene?.glow(player, now, lastLightRadius, glow !== null);
   dewleechGlowDrawn = glow !== null;
   if (runState.phase === 'playing') {
     // Placeholder emissive rendering, visible even outside the lantern mask.
+    context.save();
+    context.globalCompositeOperation = 'screen';
     const { emberTrails, mothDecoys } = getRelicState(player);
     context.strokeStyle = '#dc8848';
     context.lineWidth = PLACEHOLDER_EMBER_TRAIL_RADIUS * 2;
@@ -750,6 +793,7 @@ function render(nowMs: number): void {
       context.arc(decoy.x, decoy.y, PLACEHOLDER_MOTH_DECOY_DRAW_RADIUS, 0, Math.PI * 2);
       context.fill();
     }
+    context.restore();
   }
   if (warden) {
     context.font = '10px sans-serif';
@@ -784,4 +828,19 @@ function frame(nowMs: number): void {
 
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
-requestAnimationFrame(frame);
+// Draw a non-playing placeholder title while the pack settles. No game input
+// or clock runs until the final renderer is chosen (including timeout fallback).
+menu.setLoading(true);
+render(performance.now());
+void loadArtPack().then(([art, pool]) => {
+  poolEdge = pool;
+  artScene = art && pool ? new ArtScene(context, art) : null;
+  const pad = currentPad();
+  latchPadActions(pad);
+  padSuppressed = document.hidden || (pad !== null && hasGamepadActivity(pad, null));
+  previousTime = performance.now();
+  render(previousTime);
+  artReady = true;
+  menu.setLoading(false);
+  requestAnimationFrame(frame);
+});

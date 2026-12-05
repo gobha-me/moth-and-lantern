@@ -59,6 +59,7 @@ async function load(page: Page) {
   await page.clock.pauseAt(new Date(time.getTime() + 1000));
   expect((await page.goto('/'))?.ok()).toBe(true);
   await expect(page.getByTestId('title-screen')).toBeVisible();
+  await expect(page.getByTestId('random-seed')).toBeEnabled();
   await page.clock.runFor(50);
 }
 

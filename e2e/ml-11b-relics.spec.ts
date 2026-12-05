@@ -375,7 +375,7 @@ test('Long Chain extends live swing reach and gates rapid repeat swings, alongsi
       enemies: [
         { kind: 'stinger', health: 100, ...forward(0.8) },
         { kind: 'stinger', health: 100, ...forward(1.4) },
-        { kind: 'stinger', health: 100, ...forward(1.6) },
+        { kind: 'stinger', health: 100, ...forward(1.8) },
       ], pollen: [],
     });
   }

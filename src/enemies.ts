@@ -41,6 +41,7 @@ export type DewleechGlow = { x: number; y: number; radius: number };
 export const STINGER_TUNING = {
   speed: 48,
   health: 20,
+  // #82: lunge remains a centre-distance check pending Arete’s contact-radius ruling.
   meleeRadius: 14,
   windupSeconds: 0.3,
   recoverySeconds: 0.6,

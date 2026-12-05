@@ -1,0 +1,43 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "what": "Lantern pool edge treatment (visual only; radius maths unchanged: effectiveLightRadius)",
+ "mask_composite": "multiply (replaces darken; see LOOK.md section 0 - request with Argus)",
+ "ambient_tint_rgb": [
+  54,
+  58,
+  104
+ ],
+ "ambient_alpha": 1.0,
+ "bands_px_offset_and_cutout_opacity": [
+  [
+   12,
+   0.25
+  ],
+  [
+   8,
+   0.45
+  ],
+  [
+   4,
+   0.65
+  ],
+  [
+   0,
+   1.0
+  ]
+ ],
+ "edge_rim": {
+  "layer": "glow (screen)",
+  "radius": "effective radius",
+  "width_px": 1,
+  "colour": "#F28A3A",
+  "alpha": 0.22,
+  "why": "the pool is the health bar: a crisp warm line on its edge reads from the couch"
+ },
+ "flame_size_by_oil": {
+  "flame_small": "oil <= 35",
+  "flame_medium": "36-70",
+  "flame_large": "> 70"
+ },
+ "no_flash": "the rim and bands only move when oil changes; never animate them on a timer"
+}

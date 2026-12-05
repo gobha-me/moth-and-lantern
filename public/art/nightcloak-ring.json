@@ -1,0 +1,29 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "nightcloak-ring",
+ "cell": [
+  76,
+  76
+ ],
+ "anchor": [
+  38,
+  38
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "nightcloak-ring.png (draw before applyLighting)",
+  "glow": "nightcloak-ring-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "ring": {
+   "row": 0,
+   "frames": 21,
+   "fps": 0,
+   "loop": true,
+   "radius_of_frame": "16 + frame"
+  }
+ },
+ "notes": "Nightcloak pickup range (Arete #51): radius = half the effective light radius. Pick frame = clamp(round(r) - 16, 0, 20) for r 16..36. Dashed 3 px on / 3 px off, Paper Bone at 35 percent on the glow layer; static (dashes are what keep it from reading as a light band)."
+}

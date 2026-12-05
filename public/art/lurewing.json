@@ -1,0 +1,59 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "lurewing",
+ "cell": [
+  24,
+  24
+ ],
+ "anchor": [
+  12,
+  12
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "lurewing.png (draw before applyLighting)",
+  "glow": "lurewing-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "sleep": {
+   "row": 0,
+   "frames": 2,
+   "fps": 2,
+   "loop": true
+  },
+  "wake": {
+   "row": 1,
+   "frames": 3,
+   "fps": 7.5,
+   "loop": false,
+   "telegraph": "wake 0.4 s"
+  },
+  "hover": {
+   "row": 2,
+   "frames": 2,
+   "fps": 6,
+   "loop": true
+  },
+  "dive": {
+   "row": 3,
+   "frames": 2,
+   "fps": 12,
+   "loop": true
+  },
+  "hit": {
+   "row": 4,
+   "frames": 1,
+   "fps": 1,
+   "loop": false
+  },
+  "death": {
+   "row": 5,
+   "frames": 5,
+   "fps": 10,
+   "loop": false
+  }
+ },
+ "notes": "Anchor = enemy (x, y). sleep: a hanging spindle, one value step above the floor, with a dim straw rim, closed-eye lids and an abdomen glint on the glow layer so it reads as asleep in the gloom, not missing. wake = the 0.4 s shimmer: eyes open, rim brightens, wings unfold (3 frames, hold the last). Awake sprites face east (rotated). Body stays in the enemy value band (wings luma 144, body 107); only the abdomen glint is emissive, and it stays under luma 200. The glints breathe at 2 fps by 8 percent only (no blinking)."
+}

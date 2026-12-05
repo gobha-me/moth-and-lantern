@@ -10,6 +10,7 @@ type LightingHook = {
 test('light tracks oil, low oil preserves silhouettes, and the canvas scales cleanly', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 650 });
   await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.__ml!.getArtState())).toMatchObject({ ready: true, loaded: true });
 
   const canvas = page.locator('#game-canvas');
   const scaling = await canvas.evaluate((element: HTMLCanvasElement) => {
@@ -62,8 +63,8 @@ test('light tracks oil, low oil preserves silhouettes, and the canvas scales cle
 
   for (const { oil, background, threat } of lowOil) {
     expect(fullOil.background.brightness - background.brightness, `brightness lost at ${oil} oil`).toBeGreaterThan(0.15);
-    expect(background.brightness, `ambient brightness at ${oil} oil`).toBeGreaterThanOrEqual(0.12);
-    expect(background.brightness, `ambient brightness at ${oil} oil`).toBeLessThanOrEqual(0.23);
+    expect(background.brightness, `ambient brightness at ${oil} oil`).toBeGreaterThanOrEqual(0.22);
+    expect(background.brightness, `ambient brightness at ${oil} oil`).toBeLessThanOrEqual(0.26);
     expect(background.blue, `ambient blue tint at ${oil} oil`).toBeGreaterThan(Math.max(background.red, background.green));
     expect(background.brightness - threat.brightness, `silhouette contrast at ${oil} oil`).toBeGreaterThan(0.04);
   }

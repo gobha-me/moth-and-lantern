@@ -1,0 +1,34 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "moth-fx",
+ "cell": [
+  104,
+  104
+ ],
+ "anchor": [
+  52,
+  52
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "moth-fx.png (draw before applyLighting)",
+  "glow": "moth-fx-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "swing_arc": {
+   "row": 0,
+   "frames": 3,
+   "fps": 15,
+   "loop": false
+  },
+  "flare_burst": {
+   "row": 1,
+   "frames": 4,
+   "fps": 12,
+   "loop": false
+  }
+ },
+ "notes": "Anchor = player (x, y). Glow layer only. swing_arc matches SWING_ARC (reach 26, half-angle 60 deg) facing east; rotate by the facing angle. flare_burst is one stepped ring per frame out to FLARE_RADIUS 48. Neither may retrigger more than 3 times a second (no-flash rule): if inputs come faster, skip the FX, not the action."
+}
