@@ -40,10 +40,10 @@ async function load(page: Page, url = '/') {
   await page.clock.runFor(50);
 }
 
-async function startWithE(page: Page) {
+async function startWithEnter(page: Page) {
   // The cold-load movement tests call this without a click, seed fill or
-  // focus call; the helper itself starts with only the E key.
-  await page.keyboard.press('KeyE');
+  // focus call; the helper itself starts with only the Enter key.
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('title-screen')).toBeHidden();
   await page.clock.runFor(250);
 }
@@ -131,7 +131,7 @@ async function renderedPosition(page: Page): Promise<Point> {
 for (const direction of directions) {
   test(`cold load: ${direction.key} moves like ${direction.arrow} and prevents default only in play`, async ({ page }) => {
     await load(page);
-    await startWithE(page);
+    await startWithEnter(page);
     await observeKeydowns(page);
 
     const before = await position(page);
@@ -158,7 +158,7 @@ for (const direction of directions) {
 
 test('mixed movement works through real keyboard events and opposite keys cancel', async ({ page }) => {
   await load(page);
-  await startWithE(page);
+  await startWithEnter(page);
   const start = await position(page);
   await hold(page, ['KeyW', 'ArrowRight']);
   const diagonal = displacement(start, await position(page));
@@ -175,7 +175,7 @@ test('mixed movement works through real keyboard events and opposite keys cancel
 
 test('movement uses physical code, not the character produced by the layout', async ({ page }) => {
   await load(page);
-  await startWithE(page);
+  await startWithEnter(page);
   // Playwright's normal keyboard uses a US layout; deliberately send the
   // AZERTY-like key/code mismatch through the same bubbling DOM event path.
   const emit = (type: string, code: string, key: string) => page.evaluate(({ type, code, key }) =>
@@ -243,7 +243,7 @@ test('typing wasd into the focused title seed field edits the seed without movem
 
   // No held movement leaks into a run once typing has finished.
   await seed.blur();
-  await startWithE(page);
+  await startWithEnter(page);
   const entered = await position(page);
   await page.clock.runFor(HOLD_MS);
   expect(await position(page)).toEqual(entered);
@@ -251,7 +251,7 @@ test('typing wasd into the focused title seed field edits the seed without movem
 
 test('WASD does not restart or cancel default on the summary; Enter still restarts', async ({ page }) => {
   await load(page);
-  await startWithE(page);
+  await startWithEnter(page);
   const originalSeed = await page.evaluate(() => window.__ml!.getRun()!.seed);
   // Existing E flare cost extinguishes a run in at most 13 presses.
   for (let i = 0; i < 13; i++) await page.keyboard.press('KeyE');
@@ -273,7 +273,7 @@ test('WASD does not restart or cancel default on the summary; Enter still restar
 for (const activationKey of ['Enter', 'Space']) {
   test(`WASD does not activate a focused room exit; ${activationKey} still does`, async ({ page }) => {
     await load(page);
-    await startWithE(page);
+    await startWithEnter(page);
     const initial = await room(page);
     const button = page.getByRole('button', { name: 'Exit 1', exact: true });
     await button.focus();
@@ -289,7 +289,7 @@ for (const activationKey of ['Enter', 'Space']) {
   });
 }
 
-test('plain production bundle: no __ml, cold E start and visible WASD movement', async ({ page }) => {
+test('plain production bundle: no __ml, cold Enter start and visible WASD movement', async ({ page }) => {
   const outDir = await mkdtemp(join(tmpdir(), 'ml-c1-wasd-'));
   const env = { ...process.env };
   delete env.VITE_TEST_HOOKS;
@@ -301,7 +301,7 @@ test('plain production bundle: no __ml, cold E start and visible WASD movement',
     if (!url) throw new Error('Vite preview did not report a local URL');
     await load(page, url);
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
-    await startWithE(page);
+    await startWithEnter(page);
 
     for (const direction of directions) {
       const before = await renderedPosition(page);

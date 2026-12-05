@@ -17,6 +17,10 @@ function readOil(page: Page): Promise<number> {
 
 test('pressing E spends 8 oil on each flare', async ({ page }) => {
   await page.goto('/');
+  // #70: Enter starts a run; the two E presses below are gameplay flares.
+  await expect(page.getByTestId('title-screen')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('title-screen')).toBeHidden();
   const startingOil = await readOil(page);
 
   await page.keyboard.press('KeyE');
