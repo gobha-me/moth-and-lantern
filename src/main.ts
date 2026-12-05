@@ -1,10 +1,10 @@
-import { createArena, findArenaExit, flareArena, resolveRoomExit, stepArena, swingArena, type Arena } from './arena';
+import { createArena, findArenaExit, flareArena, resolveRoomExit, stepArena, swingArena, PLACEHOLDER_ROOM_ENTRY, type Arena } from './arena';
 import { changeOil, SWING_ARC } from './combat';
-import { createEnemy, SPORELING_TUNING, type PollenMote } from './enemies';
+import { createEnemy, getDewleechGlow, SPORELING_TUNING, type PollenMote } from './enemies';
 import { flare } from './flare';
 import { readKeyboard } from './input';
 import { createLightingMask } from './lighting';
-import { createPlayer, stepPlayer, type Player } from './player';
+import { ageGraceTimer, createPlayer, ENTRY_GRACE_SECONDS, stepPlayer, type Player } from './player';
 import {
   getRelicState, oilCap, resetRoomRelicEffects, storeReservoirOil, swingReachMultiplier,
   PLACEHOLDER_EMBER_TRAIL_RADIUS, type Point, type RelicState,
@@ -27,7 +27,16 @@ const NATIVE_WIDTH = 320;
 const NATIVE_HEIGHT = 180;
 const FIXED_DT = 1 / 60;
 const PLAYER_RADIUS = 4;
-const PLACEHOLDER_ROOM_ENTRY = { x: NATIVE_WIDTH / 2, y: NATIVE_HEIGHT / 2 };
+const ROOM_FADE_SECONDS = 0.2;
+const PLACEHOLDER_INITIAL_RUN_FADE = false;
+const PLACEHOLDER_INITIAL_RUN_ENTRY_GRACE = true;
+// Held movement resumes after the fade; one-shot inputs during it are dropped.
+const PLACEHOLDER_DISCARD_ACTIONS_DURING_FADE = true;
+const PLACEHOLDER_FLICKER_PERIOD_SECONDS = 0.1;
+const PLACEHOLDER_FLICKER_DIM_ALPHA = 0.35;
+const PLACEHOLDER_FADE_COLOR = '#000';
+const DEBUG_EXIT_BUTTONS = import.meta.env.VITE_TEST_HOOKS === '1' ||
+  new URLSearchParams(window.location.search).get('debug') === '1';
 const PLACEHOLDER_ENEMY_COLORS = {
   stinger: '#e7a34f', sporeling: '#b58bd3', lurewing: '#81c6d7', dewleech: '#92b77d',
 };
@@ -40,7 +49,7 @@ const PLACEHOLDER_BUFFER_SWING_INPUT = false;
 const SWING_FLASH_SECONDS = 0.12;
 const PLACEHOLDER_DEATH_ANIMATION_MS = 240;
 const PLACEHOLDER_RESTART_KEY = 'Enter';
-const PLACEHOLDER_WARDEN_ARENA = { x: NATIVE_WIDTH / 2, y: NATIVE_HEIGHT / 2, playerOffset: 56 };
+const PLACEHOLDER_WARDEN_ARENA = { x: NATIVE_WIDTH / 2, y: NATIVE_HEIGHT / 2 };
 const PLACEHOLDER_PETAL_COUNT = 6;
 const GAME_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyE',
@@ -62,6 +71,7 @@ declare global {
       getRelics(): readonly string[];
       getShrineChoiceLog(): readonly ShrineChoiceEntry[];
       getArenaState(): ArenaSnapshot;
+      getRoomFeedback(): RoomFeedback | null;
       leaveShrine(roomId: string, fixture?: { meleeOil: number; health: number }): boolean;
       renderLightingFrame(oil: number, drawScene: (context: CanvasRenderingContext2D) => void): void;
     };
@@ -87,6 +97,16 @@ type ArenaSnapshot = null | { kind: 'warden' } | (Arena & {
   player: Pick<Player, 'x' | 'y' | 'facingX' | 'facingY'>;
 });
 
+type RoomFeedback = {
+  fadeRemaining: number;
+  entryGraceRemaining: number;
+  hitGraceRemaining: number;
+  simulationTicks: number;
+  playerFlickering: boolean;
+  dewleechGlowDrawn: boolean;
+  floorsCleared: number;
+};
+
 type RunState =
   | { phase: 'title' }
   | { phase: 'playing'; world: Run; startedAt: number; location: RunLocation; relics: string[] }
@@ -102,11 +122,17 @@ const heldKeys = new Set<string>();
 let dashRequested = false;
 let swingRequested = false;
 let lastLightRadius = 0;
+let fadeRemaining = 0;
+let simulationTicks = 0;
+let playerFlickering = false;
+let dewleechGlowDrawn = false;
+const reachedShrines = new Set<string>();
 let swingFlash: { x: number; y: number; angle: number; remaining: number } | undefined;
 
-const menu = createRunMenu(startRun, restartRun, takeRoomExit, chooseShrine, pourReservoir);
+const menu = createRunMenu(startRun, restartRun, takeRoomExit, chooseShrine, pourReservoir, DEBUG_EXIT_BUTTONS);
 
 function createRoomLocation(floorIndex: number, room: Room): RoomLocation {
+  if (room.type === 'shrine') reachedShrines.add(room.id);
   const shrine = room.type === 'shrine' ? createShrine(room, player.oil) : null;
   const choice = shrineChoices.get(room.id);
   if (shrine && choice) {
@@ -118,7 +144,7 @@ function createRoomLocation(floorIndex: number, room: Room): RoomLocation {
 
 function chooseShrine(shrine: ShrineState, relicId: string | null): void {
   if (runState.phase !== 'playing' || runState.location.kind !== 'room' ||
-      runState.location.shrine !== shrine || player.runEnded || isShrineResolved(shrine)) return;
+      runState.location.shrine !== shrine || player.runEnded || fadeRemaining > 0 || isShrineResolved(shrine)) return;
 
   // Existing gameplay can spend oil in shrine rooms, so transact on live oil.
   const roomId = runState.location.room.id;
@@ -139,7 +165,7 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
 }
 
 function pourReservoir(): void {
-  if (runState.phase !== 'playing' || runState.location.kind !== 'room') return;
+  if (runState.phase !== 'playing' || runState.location.kind !== 'room' || fadeRemaining > 0) return;
   const { room, shrine } = runState.location;
   if (!shrine || !pourReservoirAtShrine(player, room)) return;
   shrine.oil = player.oil;
@@ -164,9 +190,14 @@ function clearGameInput(): void {
 function startRun(seed: string): void {
   const world = generateRun(seed);
   shrineChoices.clear();
+  reachedShrines.clear();
   player = createPlayer(PLACEHOLDER_ROOM_ENTRY.x, PLACEHOLDER_ROOM_ENTRY.y);
   const relics: string[] = [];
   player.relics = relics;
+  fadeRemaining = PLACEHOLDER_INITIAL_RUN_FADE ? ROOM_FADE_SECONDS : 0;
+  player.entryGraceRemaining = !fadeRemaining && PLACEHOLDER_INITIAL_RUN_ENTRY_GRACE ? ENTRY_GRACE_SECONDS : 0;
+  playerFlickering = false;
+  dewleechGlowDrawn = false;
   clearGameInput();
   swingFlash = undefined;
   const floor = world.floors[0];
@@ -183,8 +214,28 @@ function restartRun(): void {
   if (runState.phase === 'summary') startRun(randomSeed(runState.world.seed));
 }
 
+function beginRoomTransition(): void {
+  // Swap immediately under a fading overlay, then arm grace on fade completion.
+  player.x = PLACEHOLDER_ROOM_ENTRY.x;
+  player.y = PLACEHOLDER_ROOM_ENTRY.y;
+  player.facingX = 1;
+  player.facingY = 0;
+  player.dashRemaining = 0;
+  player.entryGraceRemaining = 0;
+  player.hitGraceRemaining = 0;
+  dashRequested = false;
+  swingRequested = false;
+  swingFlash = undefined;
+  fadeRemaining = ROOM_FADE_SECONDS;
+}
+
+function floorsCleared(): number {
+  if (runState.phase !== 'playing') return 0;
+  return runState.location.kind === 'warden' ? runState.world.floors.length : reachedShrines.size;
+}
+
 function takeRoomExit(exitId: string | null): Warden | null {
-  if (runState.phase !== 'playing' || runState.location.kind !== 'room' || player.runEnded) return null;
+  if (runState.phase !== 'playing' || runState.location.kind !== 'room' || player.runEnded || fadeRemaining > 0) return null;
 
   const { world, location: { floorIndex, room, shrine } } = runState;
   if (shrine && !isShrineResolved(shrine)) return null;
@@ -192,32 +243,18 @@ function takeRoomExit(exitId: string | null): Warden | null {
   if (!destination) return null;
 
   resetRoomRelicEffects(player);
+  beginRoomTransition();
   if (destination.kind === 'warden') {
-    const { x, y, playerOffset } = PLACEHOLDER_WARDEN_ARENA;
+    const { x, y } = PLACEHOLDER_WARDEN_ARENA;
     const warden = createWarden(x, y);
     runState.location = { kind: 'warden', warden };
-    player.x = x - playerOffset;
-    player.y = y;
-    player.facingX = 1;
-    player.facingY = 0;
-    player.dashRemaining = 0;
     clearGameInput();
-    swingFlash = undefined;
     menu.hideRoom();
     canvas.focus();
     return warden;
   }
 
-  // Placeholder transition: immediate room load, with a fresh arena and centered entry.
   runState.location = createRoomLocation(destination.floorIndex, destination.room);
-  player.x = PLACEHOLDER_ROOM_ENTRY.x;
-  player.y = PLACEHOLDER_ROOM_ENTRY.y;
-  player.facingX = 1;
-  player.facingY = 0;
-  player.dashRemaining = 0;
-  dashRequested = false;
-  swingRequested = false;
-  swingFlash = undefined;
   menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine, player,
     shrineChoices.get(destination.room.id));
   canvas.focus();
@@ -248,7 +285,7 @@ window.addEventListener('keydown', (event) => {
   if (!GAME_KEYS.has(event.code)) return;
   event.preventDefault();
   heldKeys.add(event.code);
-  if (event.repeat) return;
+  if (event.repeat || (fadeRemaining > 0 && PLACEHOLDER_DISCARD_ACTIONS_DURING_FADE)) return;
 
   if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') dashRequested = true;
   if (event.code === 'Space') swingRequested = true;
@@ -297,6 +334,14 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
     getRelics: () => runState.phase === 'playing' ? [...runState.relics] : [],
     getShrineChoiceLog: () => [...shrineChoices.values()].map(({ roomId, oilBefore, oilBand, choice, relicId }) =>
       ({ roomId, oilBefore, oilBand, choice, relicId })),
+    getRoomFeedback() {
+      if (runState.phase !== 'playing') return null;
+      return {
+        fadeRemaining, entryGraceRemaining: player.entryGraceRemaining,
+        hitGraceRemaining: player.hitGraceRemaining, simulationTicks, playerFlickering,
+        dewleechGlowDrawn, floorsCleared: floorsCleared(),
+      };
+    },
     getArenaState() {
       if (runState.phase !== 'playing') return null;
       const { location } = runState;
@@ -347,6 +392,12 @@ function resizeCanvas(): void {
 
 function update(dt: number): void {
   if (runState.phase !== 'playing' || player.runEnded) return;
+  if (fadeRemaining > 0) {
+    fadeRemaining = ageGraceTimer(fadeRemaining, dt);
+    if (fadeRemaining === 0) player.entryGraceRemaining = ENTRY_GRACE_SECONDS;
+    return;
+  }
+  simulationTicks++;
   const { location } = runState;
 
   stepPlayer(player, { ...readKeyboard(heldKeys), dash: dashRequested }, dt);
@@ -381,15 +432,16 @@ function update(dt: number): void {
 }
 
 function updateRunFlow(nowMs: number): void {
-  if (runState.phase === 'playing') {
+  if (runState.phase === 'playing' && fadeRemaining === 0) {
     const { world, startedAt, location, relics } = runState;
     const outcome = location.kind === 'warden' ? getWardenOutcome(player, location.warden)
       : player.runEnded ? 'lost' : 'fighting';
     if (outcome !== 'fighting') {
-      const floorsCleared = location.kind === 'room' ? location.floorIndex : world.floors.length;
+      const cleared = floorsCleared();
+      const floorReached = location.kind === 'room' ? location.floorIndex + 1 : world.floors.length;
       const elapsedMs = Math.max(0, nowMs - startedAt);
-      const result: RunSummary = { seed: world.seed, floorsCleared, relics, elapsedMs };
-      recordBestRun({ floorReached: Math.min(floorsCleared + 1, world.floors.length), elapsedMs });
+      const result: RunSummary = { seed: world.seed, floorsCleared: cleared, relics, elapsedMs };
+      recordBestRun({ floorReached, elapsedMs });
       clearGameInput();
       swingFlash = undefined;
       menu.hideRoom();
@@ -508,6 +560,11 @@ function render(nowMs: number): void {
 
   const x = Math.round(player.x);
   const y = Math.round(player.y);
+  playerFlickering = runState.phase === 'playing' &&
+    (player.entryGraceRemaining > 0 || player.hitGraceRemaining > 0);
+  if (playerFlickering && Math.floor(simulationTicks * FIXED_DT / (PLACEHOLDER_FLICKER_PERIOD_SECONDS / 2)) % 2 === 0) {
+    context.globalAlpha = PLACEHOLDER_FLICKER_DIM_ALPHA;
+  }
   context.fillStyle = player.dashRemaining > 0 ? '#9ee7ff' : '#e6ddcb';
   context.fillRect(x - PLAYER_RADIUS, y - PLAYER_RADIUS, PLAYER_RADIUS * 2, PLAYER_RADIUS * 2);
   if (runState.phase !== 'summary') {
@@ -516,10 +573,13 @@ function render(nowMs: number): void {
     }
     context.fillStyle = '#ffb74d';
     context.fillRect(x + Math.round(player.facingX * 6) - 1, y + Math.round(player.facingY * 6) - 1, 2, 2);
-    context.globalAlpha = 1;
   }
+  context.globalAlpha = 1;
 
-  lastLightRadius = applyLighting(player.oil, x, y, player.relics);
+  const glow = runState.phase === 'playing' && runState.location.kind === 'room'
+    ? getDewleechGlow(player, runState.location.arena) : null;
+  lastLightRadius = applyLighting(player.oil, x, y, player.relics, glow);
+  dewleechGlowDrawn = glow !== null;
   if (runState.phase === 'playing') {
     // Placeholder emissive rendering, visible even outside the lantern mask.
     const { emberTrails, mothDecoys } = getRelicState(player);
@@ -545,6 +605,13 @@ function render(nowMs: number): void {
     context.fillStyle = '#f1e7d6';
     const hint = getWardenPetals(player) === 'closed' ? 'Petals closed · E to dim' : 'Petals open · Space to swing';
     context.fillText(`Moonflower Warden · ${hint}`, 8, 15);
+  }
+  if (fadeRemaining > 0) {
+    context.save();
+    context.fillStyle = PLACEHOLDER_FADE_COLOR;
+    context.globalAlpha = fadeRemaining / ROOM_FADE_SECONDS;
+    context.fillRect(0, 0, NATIVE_WIDTH, NATIVE_HEIGHT);
+    context.restore();
   }
 }
 
