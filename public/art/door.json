@@ -1,0 +1,46 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "door",
+ "cell": [
+  40,
+  40
+ ],
+ "anchor": [
+  20,
+  20
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "door.png (draw before applyLighting)",
+  "glow": "door-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "combat": {
+   "row": 0,
+   "frames": 4,
+   "fps": 4,
+   "loop": true
+  },
+  "hazard": {
+   "row": 1,
+   "frames": 4,
+   "fps": 4,
+   "loop": true
+  },
+  "quiet": {
+   "row": 2,
+   "frames": 4,
+   "fps": 4,
+   "loop": true
+  },
+  "shrine": {
+   "row": 3,
+   "frames": 4,
+   "fps": 4,
+   "loop": true
+  }
+ },
+ "notes": "Anchor = exit (x, y); the stone ring sits on the r16 exit zone (arena.ts radius 16). A moon-gate threshold: the stone ring has a lit inner rim on the room (west) side; the inside steps lighter toward the east, so it reads as a passage with light beyond, not a pit; a faint draught of motes drifts out at 4 fps. Glyph INSIDE the door at 13x13 (Arete ruling 2). One row per room type: combat, hazard, quiet, shrine."
+}

@@ -1,0 +1,201 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "moth-knight",
+ "cell": [
+  28,
+  24
+ ],
+ "anchor": [
+  14,
+  12
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "moth-knight.png (draw before applyLighting)",
+  "glow": "moth-knight-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "idle": {
+   "row": 0,
+   "frames": 4,
+   "fps": 4,
+   "loop": true,
+   "lantern": [
+    [
+     9,
+     3
+    ],
+    [
+     9,
+     3
+    ],
+    [
+     9,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "hand": [
+    3,
+    1
+   ]
+  },
+  "run": {
+   "row": 1,
+   "frames": 4,
+   "fps": 10,
+   "loop": true,
+   "lantern": [
+    [
+     9,
+     3
+    ],
+    [
+     9,
+     2
+    ],
+    [
+     9,
+     3
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   "hand": [
+    3,
+    1
+   ]
+  },
+  "swing": {
+   "row": 2,
+   "frames": 5,
+   "fps": 15,
+   "loop": false,
+   "lantern": [
+    [
+     -2,
+     -9
+    ],
+    [
+     8,
+     -9
+    ],
+    [
+     14,
+     1
+    ],
+    [
+     11,
+     9
+    ],
+    [
+     13,
+     5
+    ]
+   ],
+   "fx": "moth-fx row swing_arc frames 0-2 start on swing frame 2",
+   "hand": [
+    3,
+    1
+   ]
+  },
+  "flare": {
+   "row": 3,
+   "frames": 4,
+   "fps": 12,
+   "loop": false,
+   "lantern": [
+    [
+     8,
+     0
+    ],
+    [
+     8,
+     -2
+    ],
+    [
+     8,
+     -2
+    ],
+    [
+     8,
+     0
+    ]
+   ],
+   "fx": "moth-fx row flare_burst frames 0-3 start on flare frame 0",
+   "hand": [
+    3,
+    1
+   ]
+  },
+  "dash": {
+   "row": 4,
+   "frames": 3,
+   "fps": 15,
+   "loop": false,
+   "lantern": [
+    [
+     6,
+     5
+    ],
+    [
+     5,
+     6
+    ],
+    [
+     6,
+     5
+    ]
+   ],
+   "hand": [
+    3,
+    1
+   ]
+  },
+  "death": {
+   "row": 5,
+   "frames": 6,
+   "fps": 8,
+   "loop": false,
+   "lantern": [
+    [
+     9,
+     3
+    ],
+    [
+     9,
+     5
+    ],
+    [
+     8,
+     7
+    ],
+    [
+     8,
+     8
+    ],
+    [
+     7,
+     9
+    ],
+    [
+     7,
+     9
+    ]
+   ],
+   "lantern_anim": "gutter",
+   "hand": [
+    3,
+    1
+   ]
+  }
+ },
+ "notes": "Anchor = torso centre = player (x, y); the player hurtbox stays r4 (Arete ruling 1). Faces east: big trailing wing west, small leading wing and head offset east. The lantern is a separate sheet drawn at anchor + lantern[frame] (its own anchor = cage centre) with a 1 px chain (#6A5038) from anchor + hand to the lantern hook (lantern anchor + (0,-3)). Grace (entry 0.6 s, hit 0.4 s): swap to moth-knight-ghost.png/.json, same rows and frames (steady ghost, Arete ruling 3)."
+}

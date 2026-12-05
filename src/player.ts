@@ -4,6 +4,7 @@ import { createRelicState, dashOilCost, emberTrailSeconds, type RelicState } fro
 const WALK_SPEED = 75;
 const DASH_SPEED = 220;
 
+export const PLAYER_HURTBOX_RADIUS = 4;
 export const MAX_OIL = 100;
 export const DASH_IFRAME_SECONDS = 0.18;
 export const ENTRY_GRACE_SECONDS = 0.6;

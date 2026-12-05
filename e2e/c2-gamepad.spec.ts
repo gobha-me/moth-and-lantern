@@ -1,3 +1,4 @@
+import { installMothDrawProbe, renderedPosition } from './art-probe';
 /**
  * C2 (#63), final D3 (#70) / DESIGN §7a. See tests/c2-gamepad/gamepad.test.ts
  * for the pure API and standard.ts for the single shared named mapping:
@@ -549,33 +550,6 @@ test('no controller: keyboard start/movement/flare unchanged and no console erro
   expect(errors).toEqual([]);
 });
 
-// Same pixel measurement as e2e/c1-wasd.spec.ts: intact 8x8 player square.
-async function renderedPosition(page: Page) {
-  for (let n = 0; n < 12; n++) {
-    const point = await page.locator('#game-canvas').evaluate(el => {
-      const canvas = el as HTMLCanvasElement;
-      const { width, height } = canvas;
-      const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height);
-      const matches = (x: number, y: number) => {
-        const i = (y * width + x) * 4;
-        return data[i] === 230 && data[i + 1] === 221 && data[i + 2] === 203 && data[i + 3] === 255;
-      };
-      for (let y = 0; y <= height - 8; y++) for (let x = 0; x <= width - 8; x++) {
-        if (!matches(x, y)) continue;
-        let square = true;
-        for (let dy = 0; dy < 8 && square; dy++) for (let dx = 0; dx < 8; dx++) {
-          if (!matches(x + dx, y + dy)) { square = false; break; }
-        }
-        if (square) return { x: x + 4, y: y + 4 };
-      }
-      return null;
-    });
-    if (point) return point;
-    await page.clock.runFor(FRAME);
-  }
-  throw Error('Could not locate rendered player square');
-}
-
 test('plain production bundle: cold pad start, stick/D-pad movement, no __ml and no errors', async ({ page }) => {
   const outDir = await mkdtemp(join(tmpdir(), 'ml-c2-gamepad-'));
   const env = { ...process.env };
@@ -586,6 +560,7 @@ test('plain production bundle: cold pad start, stick/D-pad movement, no __ml and
     server = await preview({ build: { outDir }, preview: { host: '127.0.0.1', port: 0 } });
     const url = server.resolvedUrls?.local[0];
     if (!url) throw Error('Vite preview did not report a URL');
+    await installMothDrawProbe(page);
     const errors = await load(page, { url });
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
     await tap(page, BUTTON.A);

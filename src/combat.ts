@@ -19,7 +19,7 @@ function placeholderShieldStorageDebit(stored: number, drain: number): number {
 }
 
 const SWING_DAMAGE = 10;
-const SWING_COSINE = Math.cos(SWING_ARC.halfAngle);
+export const ENEMY_HITTABLE_RADIUS = 7;
 
 const OIL_CHANGES = {
   'enemy-contact': -12,
@@ -60,7 +60,9 @@ export function swing(player: Player, enemies: readonly Enemy[]): void {
     const distance = Math.hypot(dx, dy);
     const forward = dx * player.facingX + dy * player.facingY;
 
-    if (distance <= reach && forward >= distance * SWING_COSINE) {
+    if (distance <= ENEMY_HITTABLE_RADIUS ||
+        (distance <= reach + ENEMY_HITTABLE_RADIUS &&
+          forward >= distance * Math.cos(SWING_ARC.halfAngle + Math.asin(Math.min(1, ENEMY_HITTABLE_RADIUS / distance))))) {
       enemy.health -= damage;
     }
   }

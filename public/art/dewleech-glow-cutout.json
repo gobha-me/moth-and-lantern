@@ -1,0 +1,28 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "dewleech-glow-cutout",
+ "cell": [
+  106,
+  106
+ ],
+ "anchor": [
+  53,
+  53
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "dewleech-glow-cutout.png (draw before applyLighting)",
+  "glow": "dewleech-glow-cutout-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "cutout": {
+   "row": 0,
+   "frames": 1,
+   "fps": 1,
+   "loop": true
+  }
+ },
+ "notes": "Anchor = player (x, y) while a Dewleech is latched. Use the ALBEDO alpha as the destination-out cutout in the lighting mask (replaces the radial gradient in lighting.ts), and the GLOW layer as the celadon tint drawn with screen after the mask. Steps at r20/36/52 = DEWLEECH_TUNING.glowRadius. Visual only: never feeds the oil radius."
+}

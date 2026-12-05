@@ -62,8 +62,8 @@ test('light tracks oil, low oil preserves silhouettes, and the canvas scales cle
 
   for (const { oil, background, threat } of lowOil) {
     expect(fullOil.background.brightness - background.brightness, `brightness lost at ${oil} oil`).toBeGreaterThan(0.15);
-    expect(background.brightness, `ambient brightness at ${oil} oil`).toBeGreaterThanOrEqual(0.12);
-    expect(background.brightness, `ambient brightness at ${oil} oil`).toBeLessThanOrEqual(0.23);
+    expect(background.brightness, `ambient brightness at ${oil} oil`).toBeGreaterThanOrEqual(0.22);
+    expect(background.brightness, `ambient brightness at ${oil} oil`).toBeLessThanOrEqual(0.26);
     expect(background.blue, `ambient blue tint at ${oil} oil`).toBeGreaterThan(Math.max(background.red, background.green));
     expect(background.brightness - threat.brightness, `silhouette contrast at ${oil} oil`).toBeGreaterThan(0.04);
   }

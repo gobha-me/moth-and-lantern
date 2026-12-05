@@ -4,7 +4,7 @@
  * window.__ml.getRoomFeedback(): null | {
  *   fadeRemaining: number; entryGraceRemaining: number; hitGraceRemaining: number;
  *   simulationTicks: number; // monotonically counts actual fixed game updates, NOT fade ticks
- *   playerFlickering: boolean; // renderer's active flicker effect (not the instantaneous on/off phase)
+ *   playerFlickering: boolean; // legacy name: steady grace ghost active
  *   dewleechGlowDrawn: boolean; // actual last rendered frame included the latched glow, not just latch state
  *   floorsCleared: number; // shrines reached, Warden arrival = 3
  * };
@@ -29,6 +29,7 @@ import type { Arena } from '../src/arena';
 import type { Player } from '../src/player';
 import { effectiveLightRadius } from '../src/lighting';
 import { STINGER_TUNING } from '../src/enemies';
+import { installMothDrawProbe } from './art-probe';
 
 type Feedback = {
   fadeRemaining:number; entryGraceRemaining:number; hitGraceRemaining:number;
@@ -92,7 +93,7 @@ function assertEntry(s:RoomState) {
 }
 const dist=(a:{x:number;y:number},b:{x:number;y:number})=>Math.hypot(a.x-b.x,a.y-b.y);
 
-test('walk and dash through an open east door with enemies alive; fade pauses sim then entry grants flicker',async({page})=>{
+test('walk and dash through an open east door with enemies alive; fade pauses sim then entry grants steady ghost',async({page})=>{
   await start(page);
   await endFade(page);
   const initial=await room(page); assertEntry(initial);
@@ -143,7 +144,7 @@ test('walk and dash through an open east door with enemies alive; fade pauses si
   }
 });
 
-test('entry immunity rejects real simultaneous lunges, then hit grace flickers and blocks the second lunge',async({page})=>{
+test('entry immunity rejects real simultaneous lunges, then hit grace draws a steady ghost and blocks the second lunge',async({page})=>{
   await start(page);
   await endFade(page);
   // Choose a combat destination by graph; fixture is only allowed in rooms.
@@ -178,6 +179,23 @@ test('entry immunity rejects real simultaneous lunges, then hit grace flickers a
   expect((await feedback(page)).playerFlickering).toBe(true);
   await until(page,async()=>(await feedback(page)).hitGraceRemaining===0,6);
   expect((await feedback(page)).playerFlickering).toBe(false);
+});
+
+test('entry grace keeps the idle ghost albedo steady on every sampled frame', async ({ page }) => {
+  await installMothDrawProbe(page);
+  await start(page);
+  await arrange(page, { enemies: [], pollen: [], dewdrops: [] });
+  const frame = () => page.evaluate(() => (window as Window & { mothFrame?: unknown }).mothFrame);
+  await tick(page, 2);
+  const ghost = await frame();
+  expect(ghost).toMatchObject({ sheet: 'moth-knight-ghost.png', alpha: 1 });
+  for (let i = 0; i < 30; i++) {
+    await tick(page);
+    expect(await frame()).toEqual(ghost);
+    expect((await feedback(page)).playerFlickering).toBe(true);
+  }
+  await until(page, async () => !(await feedback(page)).playerFlickering, 8);
+  expect(await frame()).toMatchObject({ sheet: 'moth-knight.png', alpha: 1 });
 });
 
 function path(floor:Floor):Room[] {

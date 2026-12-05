@@ -1,0 +1,67 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "stinger",
+ "cell": [
+  24,
+  24
+ ],
+ "anchor": [
+  12,
+  12
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "stinger.png (draw before applyLighting)",
+  "glow": "stinger-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "idle": {
+   "row": 0,
+   "frames": 2,
+   "fps": 6,
+   "loop": true
+  },
+  "move": {
+   "row": 1,
+   "frames": 4,
+   "fps": 8,
+   "loop": true
+  },
+  "windup": {
+   "row": 2,
+   "frames": 3,
+   "fps": 10,
+   "loop": false,
+   "telegraph": "lunge 0.3 s"
+  },
+  "lunge": {
+   "row": 3,
+   "frames": 2,
+   "fps": 12,
+   "loop": false
+  },
+  "recover": {
+   "row": 4,
+   "frames": 1,
+   "fps": 1,
+   "loop": true,
+   "note": "hold for 0.6 s recovery"
+  },
+  "hit": {
+   "row": 5,
+   "frames": 1,
+   "fps": 1,
+   "loop": false
+  },
+  "death": {
+   "row": 6,
+   "frames": 5,
+   "fps": 10,
+   "loop": false,
+   "note": "release pollen on frame 1"
+  }
+ },
+ "notes": "Anchor = enemy (x, y). Hittable mass fills about a 14 px disc (Arete ruling 1: hittable radius about 7). windup = the 0.3 s lunge telegraph (abdomen coils, wings lift, bone rim on head and sting); hold the last frame until the lunge. recover = the 0.6 s punish window. hit = one frame only, at most 3 per second."
+}

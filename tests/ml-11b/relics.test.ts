@@ -346,7 +346,7 @@ describe('Long Chain combat', () => {
     const targets = () => [
       { x: 160 + combat.SWING_ARC.reach * 0.8, y: 90, health: 100 },
       { x: 160 + combat.SWING_ARC.reach * 1.49, y: 90, health: 100 },
-      { x: 160 + combat.SWING_ARC.reach * 1.51, y: 90, health: 100 },
+      { x: 160 + combat.SWING_ARC.reach * 1.5 + combat.ENEMY_HITTABLE_RADIUS + 0.01, y: 90, health: 100 },
       { x: 160 - combat.SWING_ARC.reach * 0.8, y: 90, health: 100 },
     ];
     const ordinary = targets();

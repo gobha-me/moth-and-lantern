@@ -1,0 +1,50 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "lantern",
+ "cell": [
+  17,
+  17
+ ],
+ "anchor": [
+  8,
+  8
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "lantern.png (draw before applyLighting)",
+  "glow": "lantern-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "flame_small": {
+   "row": 0,
+   "frames": 4,
+   "fps": 6,
+   "loop": true,
+   "oil": "<=35"
+  },
+  "flame_medium": {
+   "row": 1,
+   "frames": 4,
+   "fps": 6,
+   "loop": true,
+   "oil": "36-70"
+  },
+  "flame_large": {
+   "row": 2,
+   "frames": 4,
+   "fps": 6,
+   "loop": true,
+   "oil": ">70"
+  },
+  "gutter": {
+   "row": 3,
+   "frames": 4,
+   "fps": 6,
+   "loop": false,
+   "note": "death: flame steps down; last frame holds (ember, no core)"
+  }
+ },
+ "notes": "Anchor = cage centre. Flame size from oil (Arete ruling 4): small <=35, medium 36-70, large >70. Flicker is a 1 px sideways tip shift at 6 fps with no value change. The single #FFFFFF core pixel must stay the brightest pixel on screen. Halo is two hard steps (glow layer, screen). Hook = anchor + (0,-3)."
+}

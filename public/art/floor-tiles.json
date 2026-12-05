@@ -1,0 +1,39 @@
+{
+ "agent": "Agent: Sienna Kade",
+ "sheet": "floor-tiles",
+ "cell": [
+  16,
+  16
+ ],
+ "anchor": [
+  0,
+  0
+ ],
+ "anchor_meaning": "cell pixel that sits on the entity (x, y); draw at Math.round(x - ax), Math.round(y - ay)",
+ "facing": "east; flip horizontally for west",
+ "smoothing": "imageSmoothingEnabled = false",
+ "layers": {
+  "albedo": "floor-tiles.png (draw before applyLighting)",
+  "glow": "floor-tiles-glow.png (draw after applyLighting, globalCompositeOperation = \"screen\")"
+ },
+ "animations": {
+  "tiles": {
+   "row": 0,
+   "frames": 9,
+   "fps": 0,
+   "loop": true,
+   "names": [
+    "floor_a",
+    "floor_b",
+    "floor_c",
+    "floor_knot",
+    "floor_crack",
+    "wall_top",
+    "wall_bottom",
+    "lip_top",
+    "lip_bottom"
+   ]
+  }
+ },
+ "notes": "Floor and wall tiles, 16x16, anchor top-left, seamless horizontally (grain period 16). Carved Indigo knife-grain: kept at or below luma 59 so every sprite is at least 75 above it in light. No baked highlights (DESIGN 7.9). Order in the row: see names."
+}
