@@ -54,7 +54,7 @@ export function getWardenOutcome(player: Player, warden: Warden): 'fighting' | '
 
 export function swingAtWarden(player: Player, warden: Warden): void {
   if (getWardenOutcome(player, warden) === 'fighting' && getWardenPetals(player) === 'open') {
-    swing(player, [warden]);
+    swing(player, [warden], 0);
   }
 }
 

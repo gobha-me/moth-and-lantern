@@ -244,3 +244,19 @@ describe('Moonflower Warden outcome', () => {
     expect(getWardenOutcome(player, warden)).toBe('lost');
   });
 });
+
+it.each([false, true])('keeps Warden point-target geometry (Long Chain: %s)', longChain => {
+  const reach = SWING_ARC.reach * (longChain ? 1.5 : 1);
+  const a = SWING_ARC.halfAngle;
+  for (const [r, theta, hit] of [
+    [reach, 0, true], [reach + 0.01, 0, false], [13, a, true], [reach / 2, a - 0.01, true],
+    [reach / 2, a + 0.01, false], [6, Math.PI, false], [0, 0, true],
+  ] as const) {
+    const player = createPlayer(0, 0);
+    if (longChain) player.relics = ['long-chain'];
+    changeOil(player, dimOil() - player.oil);
+    const warden = createWarden(r * Math.cos(theta), r * Math.sin(theta));
+    swingAtWarden(player, warden);
+    expect(warden.health, `r=${r}, angle=${theta}`).toBe(WARDEN_TUNING.health - (hit ? 10 : 0));
+  }
+});

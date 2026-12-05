@@ -6,6 +6,7 @@ function brightness([red, green, blue]: number[]): number {
 
 test('the normal game frame has dim blue ambient light beyond the lantern', async ({ page }) => {
   await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.__ml!.getArtState())).toMatchObject({ ready: true, loaded: true });
 
   const [lit, ...ambientSamples] = await page.locator('#game-canvas').evaluate(async (canvas: HTMLCanvasElement) => {
     // Let the game draw a frame before reading the canvas.
@@ -31,6 +32,7 @@ test('the normal game frame has dim blue ambient light beyond the lantern', asyn
 
 test('the shipped background preserves a dark silhouette beyond the lantern at low oil', async ({ page }) => {
   await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.__ml!.getArtState())).toMatchObject({ ready: true, loaded: true });
 
   const samples = await page.locator('#game-canvas').evaluate((canvas: HTMLCanvasElement) => {
     const context = canvas.getContext('2d');
@@ -62,6 +64,7 @@ test('the shipped background preserves a dark silhouette beyond the lantern at l
 // pair (Sporeling/Lurewing) is ~26 L1 levels, but only ~17 Euclidean levels.
 test('multiply preserves separation of all four placeholder enemy hues in gloom', async ({ page }) => {
   await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.__ml!.getArtState())).toMatchObject({ ready: true, loaded: true });
   const colors = await page.locator('#game-canvas').evaluate((canvas: HTMLCanvasElement) => {
     const palette = ['#e7a34f', '#b58bd3', '#81c6d7', '#92b77d'];
     window.__ml!.renderLightingFrame(35, scene => {

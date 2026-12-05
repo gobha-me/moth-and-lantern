@@ -1,4 +1,4 @@
-import { loadArt, loadPoolEdge, flameRow, type PoolEdgeSpec } from './art';
+import { loadArtPack, flameRow, type PoolEdgeSpec } from './art';
 import { ArtScene } from './art-scene';
 import { createArena, findArenaExit, flareArena, resolveRoomExit, stepArena, swingArena, PLACEHOLDER_ROOM_ENTRY, type Arena } from './arena';
 import { changeOil, SWING_ARC } from './combat';
@@ -256,6 +256,7 @@ function resetPadLifecycle(event: GamepadEvent): void {
 }
 
 function startRun(seed: string): void {
+  if (!artReady) return;
   latchPadActions();
   const world = generateRun(seed);
   shrineChoices.clear();
@@ -302,7 +303,7 @@ function setLastDevice(device: 'keyboard' | 'gamepad'): void {
 }
 
 function requestFlare(): void {
-  if (runState.phase !== 'playing' || player.runEnded) return;
+  if (!artReady || runState.phase !== 'playing' || player.runEnded) return;
   const { location } = runState;
   artScene?.trigger('flare', simulationTicks * FIXED_DT, player);
   if (location.kind === 'warden') flare(player, [], location.warden.sporeClouds);
@@ -400,10 +401,14 @@ function takeRoomExit(exitId: string | null): Warden | null {
 }
 
 window.addEventListener('click', (event) => {
-  if (event.isTrusted && event.target instanceof Element &&
+  if (artReady && event.isTrusted && event.target instanceof Element &&
       event.target.closest('#ui-layer button, #ui-layer input')) setLastDevice('keyboard');
 }, { capture: true });
 window.addEventListener('keydown', (event) => {
+  if (!artReady) {
+    if (event.key === 'Enter' || (!(event.target instanceof HTMLInputElement) && GAME_KEYS.has(event.code))) event.preventDefault();
+    return;
+  }
   setLastDevice('keyboard');
   if (event.defaultPrevented || event.isComposing) return;
 
@@ -823,12 +828,19 @@ function frame(nowMs: number): void {
 
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
-// Images are all requested before the first frame; a failed atlas uses
-// the complete placeholder renderer instead of leaving a partially drawn scene.
-void Promise.all([loadArt(), loadPoolEdge()]).then(([art, pool]) => {
+// Draw a non-playing placeholder title while the pack settles. No game input
+// or clock runs until the final renderer is chosen (including timeout fallback).
+menu.setLoading(true);
+render(performance.now());
+void loadArtPack().then(([art, pool]) => {
   poolEdge = pool;
   artScene = art && pool ? new ArtScene(context, art) : null;
-  artReady = true;
+  const pad = currentPad();
+  latchPadActions(pad);
+  padSuppressed = document.hidden || (pad !== null && hasGamepadActivity(pad, null));
   previousTime = performance.now();
+  render(previousTime);
+  artReady = true;
+  menu.setLoading(false);
   requestAnimationFrame(frame);
 });

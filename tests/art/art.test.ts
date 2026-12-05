@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { flameRow } from '../../src/art';
 
 describe('slice art', () => {
-  it.each([[35, 'flame_small'], [36, 'flame_medium'], [70, 'flame_medium'], [71, 'flame_large']] as const)(
+  it.each([[0, 'flame_small'], [34, 'flame_small'], [35, 'flame_small'], [35.01, 'flame_medium'], [36, 'flame_medium'], [70, 'flame_medium'], [70.01, 'flame_large'], [71, 'flame_large'], [100, 'flame_large']] as const)(
     'selects oil %s as %s', (oil, row) => expect(flameRow(oil)).toBe(row),
   );
 

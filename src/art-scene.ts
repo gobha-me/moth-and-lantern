@@ -8,13 +8,15 @@ import { NIGHTCLOAK_PICKUP_MULTIPLIER, swingReachMultiplier } from './relics';
 
 type Action = 'swing' | 'flare' | 'dash';
 const FX_INTERVAL = 1 / 3;
+const INTERIOR_TILES = ['floor_a', 'floor_b', 'floor_c', 'floor_knot', 'floor_crack'];
 
 // Visual state is aged on simulation ticks; removed enemies are retained only
 // here, so art never delays pollen, cloud damage, or room progression.
 export class ArtScene {
   private glows: Sprite[] = [];
   private action: { row: Action; start: number } | null = null;
-  private effects: { row: string; start: number; angle: number; scale: number }[] = [];
+  private effects: { row: string; start: number; angle: number; scale: number; x: number; y: number; pending: boolean }[] = [];
+  private floorLayer: HTMLCanvasElement | null = null;
   private lastFx = -Infinity;
   private moving = false;
   private enemyVisuals = new WeakMap<Enemy, { row: string; since: number; health: number; hitUntil: number; lastHit: number }>();
@@ -28,16 +30,23 @@ export class ArtScene {
     this.deaths = [];
     this.enemyVisuals = new WeakMap();
     this.moving = false;
+    this.floorLayer = null;
   }
 
   trigger(row: Action, now: number, player: Player) {
-    this.action = { row, start: now };
-    if (row === 'dash') return;
+    if (row === 'dash') {
+      this.action = { row, start: now };
+      this.effects = this.effects.filter(effect => !effect.pending);
+      return;
+    }
     // public/art/moth-fx.json: swing arc starts on moth swing frame 2, flare on 0.
     const start = now + (row === 'swing' ? 2 / this.art['moth-knight'].spec.animations.swing.fps : 0);
     if (start - this.lastFx < FX_INTERVAL - 1e-9) return;
+    this.action = { row, start: now };
+    this.effects = this.effects.filter(effect => !effect.pending);
     this.lastFx = start;
     this.effects.push({ row: row === 'swing' ? 'swing_arc' : 'flare_burst', start,
+      x: player.x, y: player.y, pending: row === 'swing',
       angle: Math.atan2(player.facingY, player.facingX),
       scale: row === 'swing' ? swingReachMultiplier(player.relics ?? []) : 1 });
   }
@@ -65,7 +74,17 @@ export class ArtScene {
       }
     }
     this.deaths = this.deaths.filter(({ enemy, since }) => now - since < this.duration(enemy.kind, 'death'));
-    this.effects = this.effects.filter(effect => now - effect.start < this.duration('moth-fx', effect.row));
+    this.effects = this.effects.filter(effect => {
+      if (effect.pending) {
+        // An arc belongs to the position and facing that actually swung.
+        // If the player moves/turns before the cue, omit the arc rather than
+        // replaying it at their new location (or inventing a later hit).
+        if (player.x !== effect.x || player.y !== effect.y ||
+            Math.atan2(player.facingY, player.facingX) !== effect.angle) return false;
+        if (now >= effect.start) effect.pending = false;
+      }
+      return now - effect.start < this.duration('moth-fx', effect.row);
+    });
   }
 
   private duration(name: SheetName, row: string) {
@@ -83,15 +102,27 @@ export class ArtScene {
   // public/art/floor-tiles.json: tile names and native dimensions.
   floor() {
     this.glows = [];
-    const { cell: [w, h], animations } = this.art['floor-tiles'].spec;
-    const names = animations.tiles.names!;
-    const rows = Math.ceil(this.ctx.canvas.height / h);
-    for (let row = 0; row < rows; row++) for (let col = 0; col * w < this.ctx.canvas.width; col++) {
-      const tile = row === 0 ? 'wall_top' : row === rows - 1 ? 'wall_bottom'
-        : row === 1 ? 'lip_top' : row === rows - 2 ? 'lip_bottom'
-        : ['floor_a', 'floor_b', 'floor_c', 'floor_knot', 'floor_crack'][(row * 7 + col * 3) % 5];
-      drawSprite(this.ctx, this.art, 'albedo', { name: 'floor-tiles', row: 'tiles', frame: names.indexOf(tile), x: col * w, y: row * h });
+    if (!this.floorLayer) {
+      const layer = document.createElement('canvas');
+      layer.width = this.ctx.canvas.width;
+      layer.height = this.ctx.canvas.height;
+      const ctx = layer.getContext('2d')!;
+      const { cell: [w, h], animations } = this.art['floor-tiles'].spec;
+      const names = animations.tiles.names!;
+      const rows = Math.ceil(layer.height / h);
+      const sprite: Sprite = { name: 'floor-tiles', row: 'tiles', frame: 0, x: 0, y: 0 };
+      for (let row = 0; row < rows; row++) for (let col = 0; col * w < layer.width; col++) {
+        const tile = row === 0 ? 'wall_top' : row === rows - 1 ? 'wall_bottom'
+          : row === 1 ? 'lip_top' : row === rows - 2 ? 'lip_bottom'
+          : INTERIOR_TILES[(row * 7 + col * 3) % INTERIOR_TILES.length];
+        sprite.frame = names.indexOf(tile);
+        sprite.x = col * w;
+        sprite.y = row * h;
+        drawSprite(ctx, this.art, 'albedo', sprite);
+      }
+      this.floorLayer = layer;
     }
+    this.ctx.drawImage(this.floorLayer, 0, 0);
   }
 
   // public/art/stinger.json, sporeling.json, lurewing.json, dewleech.json.
@@ -113,10 +144,8 @@ export class ArtScene {
     if (room.type === 'shrine') this.sprite('shrine', shrineUsed ? 'used' : 'open',
       { x: this.ctx.canvas.width / 2, y: this.ctx.canvas.height / 2 }, now);
     for (const cloud of arena.sporeClouds) {
-      // Death frame 1 is the visual cloud release; the simulation cloud
-      // already exists and is never delayed by the renderer.
-      const death = this.deaths.find(d => d.enemy.kind === 'sporeling' && d.enemy.x === cloud.x && d.enemy.y === cloud.y);
-      if (death && now - death.since < 1 / this.art.sporeling.spec.animations.death.fps) continue;
+      // The hazard is visible from its first simulation tick, even while
+      // the Sporeling's death sprite still overlaps it.
       this.sprite('spore-cloud', 'cloud', cloud, now);
     }
     for (const drop of arena.dewdrops) this.sprite('pickups', 'dewdrop', drop, now);
@@ -186,8 +215,8 @@ export class ArtScene {
     }
     for (const effect of this.effects) {
       const elapsed = now - effect.start;
-      if (elapsed >= 0 && elapsed < this.duration('moth-fx', effect.row)) {
-        this.sprite('moth-fx', effect.row, player, elapsed, false, undefined, effect.angle, true, effect.scale);
+      if (!effect.pending && elapsed >= 0 && elapsed < this.duration('moth-fx', effect.row)) {
+        this.sprite('moth-fx', effect.row, effect, elapsed, false, undefined, effect.angle, true, effect.scale);
       }
     }
     this.ctx.save();

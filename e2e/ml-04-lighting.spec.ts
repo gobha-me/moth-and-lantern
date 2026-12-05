@@ -10,6 +10,7 @@ type LightingHook = {
 test('light tracks oil, low oil preserves silhouettes, and the canvas scales cleanly', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 650 });
   await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.__ml!.getArtState())).toMatchObject({ ready: true, loaded: true });
 
   const canvas = page.locator('#game-canvas');
   const scaling = await canvas.evaluate((element: HTMLCanvasElement) => {

@@ -36,6 +36,7 @@ async function load(page: Page, url = '/') {
   await page.clock.pauseAt(new Date(time.getTime() + 1000));
   expect((await page.goto(url))?.ok()).toBe(true);
   await expect(page.getByTestId('title-screen')).toBeVisible();
+  await expect(page.getByTestId('random-seed')).toBeEnabled();
   await expect(page.locator('#game-canvas')).toHaveAttribute('style', /width: \d+px/);
   await page.clock.runFor(50);
 }
