@@ -1,18 +1,37 @@
 import type { Player } from './player';
 import type { Room } from './run';
 import { getRelicState, hasRelic, oilCap, RELICS, shrineWarning } from './relics';
-import { BRIGHTEN_COST, canBrighten, isShrineResolved, type ShrineState } from './shrine';
+import { canBrighten, isShrineResolved, type ShrineChoiceRecord, type ShrineState } from './shrine';
 
 const PLACEHOLDER_STORAGE_KEY = 'moth-and-lantern.run-history.v1';
 const PLACEHOLDER_NO_RECORD = '—';
 const PLACEHOLDER_NO_RELICS = 'None';
 const PLACEHOLDER_VICTORY_TITLE = 'Run complete';
 const PLACEHOLDER_SHRINE_COPY = {
-  group: 'Bloom shrine choices',
-  brighten: `Brighten (${BRIGHTEN_COST} oil)`,
-  relic: (id: string) => `Take ${RELICS.find(relic => relic.id === id)?.name ?? id}`,
-  resolved: 'Choice made',
+  leaveReason: 'Choose one option before leaving.',
+  brightenConfirmation: 'You brightened your light.',
+  moveOnConfirmation: 'You took nothing.',
+  reservoirEmpty: 'No oil stored in the reservoir.',
+  reservoirFull: 'Your light is already full.',
+  steadyFlameConsequence: (before: string, after: string) => `Oil ${before} → ${after}.`,
 };
+const PLACEHOLDER_OIL_DISPLAY = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const RELIC_EFFECTS: Readonly<Record<string, string>> = {
+  'glass-wick': 'The light radius is 25% bigger at the same oil, but each hit drains 4 more oil.',
+  'ember-trail': 'Dashing leaves a burning line for 2 s that damages enemies; each dash costs 2 oil.',
+  'nightcloak': "Stingers and Sporelings outside your radius don't chase you, but pollen only flies to you from within half your radius (walk onto the rest).",
+  'dew-reservoir': "Store up to 20 oil that can't be drained by hits; you can pour it back at any shrine.",
+  'long-chain': 'The swing reaches 50% further, but recovers 0.15 s slower.',
+  'steady-flame': 'The light floor rises (minimum radius about 25%); oil above 80 is capped at 80.',
+  'moth-dust': 'A flare leaves a glowing decoy for 3 s that draws enemies; the flare costs 3 more oil.',
+  'black-glass': 'Damage dealt while your oil is below 35 is doubled.',
+  'petal-shield': 'Once per room, the first hit is absorbed; if you hold Dew Reservoir, it drains the stored oil instead.',
+  'pollen-chorus': 'Killed enemies drop +2 pollen, but Dewdrops restore 10 instead of 20.',
+};
+
+function relicName(id: string): string {
+  return RELICS.find(relic => relic.id === id)?.name ?? id;
+}
 
 export interface RunSummary {
   seed: string;
@@ -124,74 +143,131 @@ export function createRunMenu(
   requireElement('[data-testid="random-seed"]').addEventListener('click', () => startRun(randomSeed(enteredSeed())));
   restartButton.addEventListener('click', restartRun);
 
-  function updateShrine(shrine: ShrineState, player: Player): void {
-    const brighten = roomExits.querySelector<HTMLButtonElement>('[data-testid="shrine-brighten"]');
-    if (!brighten) return;
-    brighten.disabled = !canBrighten(shrine);
-    const pour = roomExits.querySelector<HTMLButtonElement>('[data-testid="shrine-reservoir-pour"]');
-    if (pour) {
-      const stored = getRelicState(player).storedOil;
-      pour.hidden = !hasRelic(player.relics ?? [], 'dew-reservoir');
-      pour.disabled = stored <= 0 || player.oil >= oilCap(player.relics ?? []);
-      pour.textContent = `Pour reservoir (${Math.floor(stored)} oil)`;
-    }
+  function updateShrine(shrine: ShrineState, player: Player, choice?: ShrineChoiceRecord): void {
+    const held = player.relics ?? [];
+    const cap = choice?.capBefore ?? oilCap(held);
+    const oil = choice?.oilBefore ?? player.oil;
+    const display = PLACEHOLDER_OIL_DISPLAY.format;
+    const full = oil >= cap;
     const resolved = isShrineResolved(shrine);
-    for (const offer of roomExits.querySelectorAll<HTMLButtonElement>('[data-testid="shrine-relic"]')) {
-      offer.disabled = resolved;
+    const status = roomExits.querySelector<HTMLElement>('[data-testid="shrine-status"]')!;
+    status.textContent = choice
+      ? choice.relicId !== null ? `You took ${relicName(choice.relicId)}.`
+        : choice.choice === 'move-on' ? PLACEHOLDER_SHRINE_COPY.moveOnConfirmation : PLACEHOLDER_SHRINE_COPY.brightenConfirmation
+      : `Oil ${display(oil)} · Relics ${held.length}/3`;
+
+    for (const card of roomExits.querySelectorAll<HTMLElement>('[data-testid="shrine-card"]')) {
+      const button = card.querySelector('button')!;
+      const id = button.dataset.relicId;
+      const consequence = card.querySelector<HTMLElement>('[data-testid="shrine-card-consequence"]')!;
+      if (id === undefined) {
+        card.querySelector<HTMLElement>('[data-testid="shrine-card-title"]')!.textContent = full ? 'Move on' : 'Brighten';
+        card.querySelector<HTMLElement>('[data-testid="shrine-card-body"]')!.textContent = full
+          ? 'Your light is already full.' : 'Refill your light to full.';
+        consequence.textContent = full ? 'Take nothing.' : `Oil ${display(oil)} → ${display(cap)} (+${display(cap - oil)}). No relic.`;
+        button.textContent = full ? 'Move on: take nothing' : 'Brighten';
+        button.disabled = !canBrighten(shrine);
+      } else {
+        // Preserve the existing immediate Steady Flame cap; preview it honestly.
+        const nextCap = oilCap([...held, id]);
+        consequence.textContent = id === 'steady-flame' && oil > nextCap
+          ? PLACEHOLDER_SHRINE_COPY.steadyFlameConsequence(display(oil), display(nextCap))
+          : `Oil stays at ${display(oil)}.`;
+        button.disabled = resolved;
+      }
+      const notTaken = resolved && (id ?? null) !== shrine.relicId;
+      card.classList.toggle('not-taken', notTaken);
+      const marker = card.querySelector<HTMLElement>('.shrine-not-taken')!;
+      marker.textContent = notTaken ? 'Not taken' : '';
+      marker.hidden = !notTaken;
     }
-    const status = roomExits.querySelector<HTMLElement>('.placeholder-shrine-status');
-    if (status) status.hidden = !resolved;
+
+    const leaveReason = roomExits.querySelector<HTMLElement>('[data-testid="shrine-leave-reason"]')!;
+    leaveReason.hidden = resolved;
+    for (const button of roomExits.querySelectorAll<HTMLButtonElement>('[data-shrine-leave]')) {
+      button.disabled = !resolved;
+      if (resolved) button.removeAttribute('aria-describedby');
+      else button.setAttribute('aria-describedby', leaveReason.id);
+    }
+
+    const pour = roomExits.querySelector<HTMLButtonElement>('[data-testid="shrine-reservoir-pour"]')!;
+    const pourReason = roomExits.querySelector<HTMLElement>('#shrine-pour-reason')!;
+    const stored = getRelicState(player).storedOil;
+    pour.hidden = !hasRelic(held, 'dew-reservoir');
+    pour.disabled = stored <= 0 || player.oil >= oilCap(held);
+    pour.textContent = `Pour reservoir (${Math.floor(stored)} oil)`;
+    pourReason.hidden = pour.hidden || !pour.disabled;
+    if (pour.disabled) pour.setAttribute('aria-describedby', pourReason.id);
+    else pour.removeAttribute('aria-describedby');
+    pourReason.textContent = stored <= 0 ? PLACEHOLDER_SHRINE_COPY.reservoirEmpty : PLACEHOLDER_SHRINE_COPY.reservoirFull;
   }
 
-  function shrineChoices(shrine: ShrineState, held: readonly string[]): HTMLElement {
+  function shrinePanel(shrine: ShrineState, held: readonly string[]): HTMLElement {
+    const panel = document.createElement('section');
+    panel.className = 'shrine-panel';
+    const heading = document.createElement('h2');
+    heading.id = 'shrine-heading';
+    heading.textContent = 'Bloom shrine: choose one';
+    panel.setAttribute('aria-labelledby', heading.id);
+    const status = document.createElement('p');
+    status.id = 'shrine-status';
+    status.dataset.testid = 'shrine-status';
     const group = document.createElement('div');
-    group.className = 'placeholder-shrine-choices';
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', PLACEHOLDER_SHRINE_COPY.group);
+    group.className = 'shrine-cards';
 
-    const brighten = document.createElement('button');
-    brighten.type = 'button';
-    brighten.dataset.testid = 'shrine-brighten';
-    brighten.textContent = PLACEHOLDER_SHRINE_COPY.brighten;
-    brighten.addEventListener('click', () => chooseShrine(shrine, null));
-    group.append(brighten);
+    for (const id of [null, ...shrine.offers]) {
+      const card = document.createElement('div');
+      card.className = 'shrine-card';
+      card.dataset.testid = 'shrine-card';
+      const title = document.createElement('h3');
+      title.dataset.testid = 'shrine-card-title';
+      const body = document.createElement('p');
+      body.dataset.testid = 'shrine-card-body';
+      const consequence = document.createElement('p');
+      consequence.dataset.testid = 'shrine-card-consequence';
+      consequence.id = `shrine-consequence-${id ?? 'first'}`;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.testid = id === null ? 'shrine-brighten' : 'shrine-relic';
+      button.addEventListener('click', () => chooseShrine(shrine, id));
+      button.setAttribute('aria-describedby', `${consequence.id} shrine-status`);
+      card.append(title, body, consequence, button);
+
+      if (id !== null) {
+        title.textContent = relicName(id);
+        body.textContent = RELIC_EFFECTS[id];
+        button.dataset.relicId = id;
+        button.textContent = `Take ${relicName(id)}`;
+        const warningText = shrineWarning(held, id);
+        if (warningText !== null) {
+          const warning = document.createElement('span');
+          warning.className = 'shrine-warning';
+          warning.dataset.testid = 'shrine-relic-warning';
+          warning.dataset.relicId = id;
+          warning.id = `shrine-warning-${id}`;
+          warning.textContent = warningText;
+          button.setAttribute('aria-describedby', `${button.getAttribute('aria-describedby')} ${warning.id}`);
+          card.append(warning);
+        }
+      }
+      const notTaken = document.createElement('span');
+      notTaken.className = 'shrine-not-taken';
+      notTaken.id = `shrine-not-taken-${id ?? 'first'}`;
+      button.setAttribute('aria-describedby', `${button.getAttribute('aria-describedby')} ${notTaken.id}`);
+      notTaken.hidden = true;
+      card.append(notTaken);
+      group.append(card);
+    }
 
     const pour = document.createElement('button');
     pour.type = 'button';
     pour.dataset.testid = 'shrine-reservoir-pour';
     pour.addEventListener('click', pourReservoir);
-    group.append(pour);
+    const pourReason = document.createElement('span');
+    pourReason.id = 'shrine-pour-reason';
 
-    for (const id of shrine.offers) {
-      const offer = document.createElement('button');
-      offer.type = 'button';
-      offer.dataset.testid = 'shrine-relic';
-      offer.dataset.relicId = id;
-      offer.textContent = PLACEHOLDER_SHRINE_COPY.relic(id);
-      offer.addEventListener('click', () => chooseShrine(shrine, id));
-      const option = document.createElement('div');
-      option.className = 'placeholder-shrine-offer';
-      option.append(offer);
-      const warningText = shrineWarning(held, id);
-      if (warningText !== null) {
-        const warning = document.createElement('span');
-        warning.className = 'placeholder-shrine-warning';
-        warning.dataset.testid = 'shrine-relic-warning';
-        warning.dataset.relicId = id;
-        warning.id = `shrine-warning-${id}`;
-        warning.textContent = warningText;
-        offer.setAttribute('aria-describedby', warning.id);
-        option.append(warning);
-      }
-      group.append(option);
-    }
-
-    const status = document.createElement('span');
-    status.className = 'placeholder-shrine-status';
-    status.textContent = PLACEHOLDER_SHRINE_COPY.resolved;
-    status.hidden = true;
-    group.append(status);
-    return group;
+    panel.append(heading, status, group, pour, pourReason);
+    return panel;
   }
 
   return {
@@ -201,7 +277,7 @@ export function createRunMenu(
       summary.hidden = true;
       delete summary.dataset.runOutcome;
     },
-    showRoom(floorNumber: number, room: Room, shrine: ShrineState | null, player: Player) {
+    showRoom(floorNumber: number, room: Room, shrine: ShrineState | null, player: Player, choice?: ShrineChoiceRecord) {
       const label = document.createElement('span');
       label.textContent = `Floor ${floorNumber} · ${room.type}`;
       const exits = room.exits.length > 0 ? room.exits : [null];
@@ -212,10 +288,18 @@ export function createRunMenu(
         button.addEventListener('click', () => takeRoomExit(exitId));
         return button;
       });
-      roomExits.replaceChildren(label, ...buttons);
       if (shrine) {
-        roomExits.append(shrineChoices(shrine, player.relics ?? []));
-        updateShrine(shrine, player);
+        const reason = document.createElement('span');
+        reason.id = 'shrine-leave-reason';
+        reason.dataset.testid = 'shrine-leave-reason';
+        reason.textContent = PLACEHOLDER_SHRINE_COPY.leaveReason;
+        for (const button of buttons) {
+          button.dataset.shrineLeave = '';
+        }
+        roomExits.replaceChildren(label, shrinePanel(shrine, player.relics ?? []), ...buttons, reason);
+        updateShrine(shrine, player, choice);
+      } else {
+        roomExits.replaceChildren(label, ...buttons);
       }
       roomExits.hidden = false;
     },

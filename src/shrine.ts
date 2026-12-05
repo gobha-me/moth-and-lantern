@@ -3,9 +3,32 @@ import { changeOil } from './combat';
 import { getRelicState, oilCap } from './relics';
 import type { Room } from './run';
 
-export const BRIGHTEN_COST = 25;
-// Placeholder pending the low-oil design decision.
-export const INSUFFICIENT_OIL_BEHAVIOR: 'refuse' | 'allow' = 'refuse';
+// Provisional absolute oil bands; Arete specified only the approximate middle range.
+const PLACEHOLDER_MID_OIL_MIN = 25;
+const PLACEHOLDER_MID_OIL_MAX = 70;
+
+export interface ShrineChoiceEntry {
+  readonly roomId: string;
+  readonly oilBefore: number;
+  readonly oilBand: 'low' | 'mid' | 'high';
+  readonly choice: 'brighten' | 'move-on' | 'relic';
+  readonly relicId: string | null;
+}
+
+// Keep the original cap for resolved card previews, even on re-entry.
+export interface ShrineChoiceRecord extends ShrineChoiceEntry {
+  readonly capBefore: number;
+}
+
+export function shrineChoiceRecord(roomId: string, oilBefore: number, capBefore: number,
+  relicId: string | null): ShrineChoiceRecord {
+  return {
+    roomId, oilBefore, capBefore, relicId,
+    oilBand: oilBefore < PLACEHOLDER_MID_OIL_MIN ? 'low'
+      : oilBefore <= PLACEHOLDER_MID_OIL_MAX ? 'mid' : 'high',
+    choice: relicId !== null ? 'relic' : oilBefore >= capBefore ? 'move-on' : 'brighten',
+  };
+}
 
 export interface ShrineState {
   readonly offers: readonly string[];
@@ -23,14 +46,13 @@ export function isShrineResolved(shrine: ShrineState): boolean {
 }
 
 export function canBrighten(shrine: ShrineState): boolean {
-  return !isShrineResolved(shrine) &&
-    (shrine.oil >= BRIGHTEN_COST || INSUFFICIENT_OIL_BEHAVIOR === 'allow');
+  return !isShrineResolved(shrine);
 }
 
-export function brighten(shrine: ShrineState): boolean {
+export function brighten(shrine: ShrineState, cap = MAX_OIL): boolean {
   if (!canBrighten(shrine)) return false;
-  // Payment and refill are one transaction: paying exactly 25 never exposes zero oil.
-  shrine.oil = MAX_OIL;
+  // Both Brighten and Move on resolve the first option atomically.
+  shrine.oil = cap;
   shrine.resolved = true;
   return true;
 }
