@@ -18,15 +18,15 @@
  * null on title/summary, 'warden' in the active boss encounter. The room
  * branch reports actual current simulation state, not generated spawn data.
  * Return detached snapshots; the hook must not move/advance gameplay.
- * Existing #room-exits labels/buttons (including Leave shrine) remain usable.
+ * #47: Exit N controls remain usable in the hooks build, not plain production.
  * Per #53, Leave shrine and the physical shrine exit unlock only after a
  * real shrine choice.
  * A plain production build must not register window.__ml at all.
  *
  * Clock advancement drives requestAnimationFrame and the real game's fixed
- * tick. Exit positions/radii are read from the hook instead of selecting a
- * layout or entry position for Arete. The final shrine exit, not arrival
- * alone, hands off to the Warden as in ML-09.
+ * tick. Exit positions/radii come from the hook; #47 sets west entry and
+ * 16px triggers. The final shrine exit, not arrival alone, hands off to the
+ * Warden as in ML-09.
  */
 
 import { execFile } from 'node:child_process';
@@ -34,8 +34,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { finishRoomFade } from './room-transition';
 import { expect, test, type Page } from '@playwright/test';
 import { preview, type PreviewServer } from 'vite';
+import { createArena } from '../src/arena';
 import { SWING_ARC } from '../src/combat';
 import { SPORELING_TUNING, STINGER_TUNING, type EnemyState } from '../src/enemies';
 import { FLARE_RADIUS, FLARE_STAGGER_SECONDS } from '../src/flare';
@@ -91,6 +93,7 @@ async function start(page: Page, seed: string): Promise<Run> {
   await title.getByTestId('seed-input').fill(seed);
   await title.getByTestId('start-run').click();
   await expect(title).toBeHidden();
+  await finishRoomFade(page);
   const world = generateRun(seed);
   expect(await page.evaluate(() => (window as Window & { __ml?: Hook }).__ml?.getRun())).toEqual(world);
   expect(await readOil(page)).toBe(MAX_OIL);
@@ -144,8 +147,10 @@ test('a seeded combat room renders its enemies and a stationary player takes con
   const room = generatedStart(world);
   const initial = await roomState(page);
   expect(initial).toMatchObject({ floorIndex: 0, roomId: room.id });
-  expect(initial.enemies.map(({ kind, x, y }) => ({ kind, x, y })))
-    .toEqual(room.enemies.map(({ kind, x, y }) => ({ kind, x: x * 320, y: y * 180 })));
+  expect(initial.player).toMatchObject({ facingX: 1, facingY: 0 });
+  expect(Math.abs(initial.player.x - 40)).toBeLessThanOrEqual(2);
+  expect(Math.abs(initial.player.y - 90)).toBeLessThanOrEqual(2);
+  expect(initial.enemies).toEqual(createArena(room).enemies);
   expect(initial.enemies).toHaveLength(1);
   expect(initial.enemies[0].kind).toBe('stinger');
 
@@ -171,7 +176,10 @@ test('a seeded combat room renders its enemies and a stationary player takes con
 
 test('keyboard flare staggers the live Stinger, and swings kill it and earn pollen oil', async ({ page }) => {
   await start(page, 'int44-128');
-  const before = await roomState(page);
+  let before = await roomState(page);
+  for (let i = 0; i < 500 && distance(before.enemies[0], before.player) >= FLARE_RADIUS; i += 2) {
+    await advance(page); before = await roomState(page);
+  }
   const [enemy] = before.enemies;
   expect(distance(enemy, before.player)).toBeLessThan(FLARE_RADIUS);
   await page.keyboard.press('KeyE');
@@ -215,6 +223,9 @@ test('a real Sporeling death cloud drains oil, and keyboard flare moves the live
   let state = await roomState(page);
   expect(state.enemies).toHaveLength(1);
   expect(state.enemies[0].kind).toBe('sporeling');
+  for (let i = 0; i < 1200 && distance(state.player, state.enemies[0]) >= Math.min(SWING_ARC.reach, SPORELING_TUNING.burstRadius - 2); i += 2) {
+    await advance(page); state = await roomState(page);
+  }
   expect(distance(state.player, state.enemies[0])).toBeLessThan(SWING_ARC.reach);
   for (let i = 0; i < 10 && (state.enemies[0]?.health ?? 0) > 0; i++) {
     await page.keyboard.press('Space');
@@ -280,6 +291,7 @@ async function walkExit(page: Page, destinationRoomId: string | null): Promise<v
   if (!exit) throw new Error('Missing exit');
   // Bound the number of movement bursts so a broken transition fails.
   for (let i = 0; i < 160; i++) {
+    await finishRoomFade(page);
     const state = await snapshot(page);
     if (state?.kind !== 'room' || state.roomId !== initial.roomId) {
       if (destinationRoomId === null) expect(state).toEqual({ kind: 'warden' });
@@ -344,10 +356,12 @@ test('existing ML-09 exit controls still advance all shrines and hand off the fi
         await expect(exits.getByRole('button', { name: 'Leave shrine' })).toBeDisabled();
         await page.locator('#ui-layer').getByTestId('shrine-brighten').click();
         await exits.getByRole('button', { name: 'Leave shrine' }).click();
+        await finishRoomFade(page);
       } else {
         const index = room.exits.indexOf(route[i + 1].id);
         expect(index).toBeGreaterThanOrEqual(0);
         await exits.getByRole('button', { name: 'Exit ' + (index + 1), exact: true }).click();
+        await finishRoomFade(page);
       }
     }
   }
@@ -377,6 +391,7 @@ test('plain production bundle has no window.__ml before or after starting a run'
     await title.getByTestId('start-run').click();
     await expect(title).toBeHidden();
     await expect(page.locator('#room-exits')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Exit \d+$/ })).toHaveCount(0);
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
   } finally {
     await server?.close();

@@ -6,6 +6,14 @@ const DASH_SPEED = 220;
 
 export const MAX_OIL = 100;
 export const DASH_IFRAME_SECONDS = 0.18;
+export const ENTRY_GRACE_SECONDS = 0.6;
+export const HIT_GRACE_SECONDS = 0.4;
+
+// Placeholder boundary ordering: age before combat, snapping floating-point dust to zero.
+const PLACEHOLDER_TIMER_EPSILON = 1e-9;
+export function ageGraceTimer(remaining: number, dt: number): number {
+  return remaining - dt <= PLACEHOLDER_TIMER_EPSILON ? 0 : remaining - dt;
+}
 
 export interface Player {
   x: number;
@@ -18,6 +26,8 @@ export interface Player {
   facingX: number;
   facingY: number;
   dashRemaining: number;
+  entryGraceRemaining: number;
+  hitGraceRemaining: number;
 }
 
 interface PlayerInput {
@@ -27,12 +37,15 @@ interface PlayerInput {
 }
 
 export function createPlayer(x: number, y: number): Player {
-  return { x, y, oil: MAX_OIL, relicState: createRelicState(), runEnded: false, facingX: 1, facingY: 0, dashRemaining: 0 };
+  return { x, y, oil: MAX_OIL, relicState: createRelicState(), runEnded: false, facingX: 1, facingY: 0, dashRemaining: 0,
+    entryGraceRemaining: 0, hitGraceRemaining: 0 };
 }
 
 export function stepPlayer(player: Player, { moveX, moveY, dash }: PlayerInput, dt: number): void {
   if (player.runEnded) return;
 
+  player.entryGraceRemaining = ageGraceTimer(player.entryGraceRemaining, dt);
+  player.hitGraceRemaining = ageGraceTimer(player.hitGraceRemaining, dt);
   const state = player.relicState;
   state.swingRecoveryRemaining = Math.max(0, state.swingRecoveryRemaining - dt);
   if (state.swingRecoveryRemaining < 1e-9) state.swingRecoveryRemaining = 0;

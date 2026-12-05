@@ -115,6 +115,7 @@ export function createRunMenu(
   takeRoomExit: (exitId: string | null) => void,
   chooseShrine: (shrine: ShrineState, relicId: string | null) => void,
   pourReservoir: () => void,
+  debugExitButtons: boolean,
 ) {
   const title = requireElement('[data-testid="title-screen"]');
   const summary = requireElement('[data-testid="summary-screen"]');
@@ -299,7 +300,7 @@ export function createRunMenu(
         roomExits.replaceChildren(label, shrinePanel(shrine, player.relics ?? []), ...buttons, reason);
         updateShrine(shrine, player, choice);
       } else {
-        roomExits.replaceChildren(label, ...buttons);
+        roomExits.replaceChildren(label, ...(debugExitButtons ? buttons : []));
       }
       roomExits.hidden = false;
     },

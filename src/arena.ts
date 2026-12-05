@@ -7,7 +7,23 @@ import type { Room, Run } from './run';
 
 // Placeholder layout in native pixels; spawn coordinates use the full playfield.
 const PLACEHOLDER_SPAWN_SCALE = { x: 320, y: 180 };
-const PLACEHOLDER_EXIT_LAYOUT = { x: 270, centerY: 90, spacing: 45, radius: 12 };
+const PLACEHOLDER_EXIT_LAYOUT = { x: 270, centerY: 90, spacing: 45, radius: 16 };
+
+export const PLACEHOLDER_ROOM_ENTRY = { x: 40, y: 90 };
+const ENTRY_SPAWN_CLEARANCE = 56;
+const DOOR_SPAWN_CLEARANCE = 24;
+
+// Placeholder deterministic nudge: preserve y and move an unsafe spawn
+// horizontally toward the interior, to the edge of the exclusion strip.
+function placeholderNudgeSpawn(x: number, y: number, exits: readonly ArenaExit[]): Point {
+  if (Math.hypot(x - PLACEHOLDER_ROOM_ENTRY.x, y - PLACEHOLDER_ROOM_ENTRY.y) < ENTRY_SPAWN_CLEARANCE) {
+    x = PLACEHOLDER_ROOM_ENTRY.x + ENTRY_SPAWN_CLEARANCE;
+  }
+  for (const exit of exits) {
+    if (Math.hypot(x - exit.x, y - exit.y) < DOOR_SPAWN_CLEARANCE) x = exit.x - DOOR_SPAWN_CLEARANCE;
+  }
+  return { x, y };
+}
 
 export const PLACEHOLDER_DEWDROP_PICKUP_RADIUS = 6;
 
@@ -26,19 +42,22 @@ export interface Arena extends EnemyState {
 
 export function createArena(room: Room): Arena {
   const destinations = room.exits.length > 0 ? room.exits : room.type === 'shrine' ? [null] : [];
+  const exits = destinations.map((destinationRoomId, index) => ({
+    destinationRoomId,
+    x: PLACEHOLDER_EXIT_LAYOUT.x,
+    y: PLACEHOLDER_EXIT_LAYOUT.centerY + (index - (destinations.length - 1) / 2) * PLACEHOLDER_EXIT_LAYOUT.spacing,
+    radius: PLACEHOLDER_EXIT_LAYOUT.radius,
+  }));
   return {
     roomId: room.id,
-    enemies: room.enemies.map(({ kind, x, y }) =>
-      createEnemy(kind, x * PLACEHOLDER_SPAWN_SCALE.x, y * PLACEHOLDER_SPAWN_SCALE.y)),
+    enemies: room.enemies.map(({ kind, x, y }) => {
+      const spawn = placeholderNudgeSpawn(x * PLACEHOLDER_SPAWN_SCALE.x, y * PLACEHOLDER_SPAWN_SCALE.y, exits);
+      return createEnemy(kind, spawn.x, spawn.y);
+    }),
     pollen: [],
     dewdrops: room.dewdrops.map(({ x, y }) => ({ x: x * PLACEHOLDER_SPAWN_SCALE.x, y: y * PLACEHOLDER_SPAWN_SCALE.y })),
     sporeClouds: [],
-    exits: destinations.map((destinationRoomId, index) => ({
-      destinationRoomId,
-      x: PLACEHOLDER_EXIT_LAYOUT.x,
-      y: PLACEHOLDER_EXIT_LAYOUT.centerY + (index - (destinations.length - 1) / 2) * PLACEHOLDER_EXIT_LAYOUT.spacing,
-      radius: PLACEHOLDER_EXIT_LAYOUT.radius,
-    })),
+    exits,
   };
 }
 

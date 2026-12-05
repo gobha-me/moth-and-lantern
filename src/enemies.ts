@@ -1,8 +1,8 @@
-import { applyOilEvent, changeOil } from './combat';
+import { applyContinuousDrain, applyOilEvent } from './combat';
 import type { SporeCloud } from './flare';
 import { effectiveLightRadius } from './lighting';
 import { allowsChase, allowsPollenAttraction, extraPollenDrops, mothDecoyTarget, type Point } from './relics';
-import type { Player } from './player';
+import { ageGraceTimer, type Player } from './player';
 import type { EnemyKind } from './run';
 
 export type { EnemyKind } from './run';
@@ -21,6 +21,7 @@ export interface Enemy {
   telegraph: EnemyTelegraph | null;
   lurewingPhase?: 'dormant' | 'waking' | 'diving';
   latched?: boolean;
+  recoveryRemaining?: number;
 }
 
 export interface PollenMote {
@@ -42,6 +43,7 @@ export const STINGER_TUNING = {
   health: 20,
   meleeRadius: 14,
   windupSeconds: 0.3,
+  recoverySeconds: 0.6,
   pollenCount: 1,
 } as const;
 
@@ -79,6 +81,7 @@ const DEWLEECH_DRAIN_PER_SECOND = 3;
 
 export function createEnemy(kind: EnemyKind, x: number, y: number): Enemy {
   const enemy: Enemy = { kind, x, y, health: ENEMY_TUNING[kind].health, staggerRemaining: 0, telegraph: null };
+  if (kind === 'stinger') enemy.recoveryRemaining = 0;
   if (kind === 'lurewing') enemy.lurewingPhase = 'dormant';
   if (kind === 'dewleech') enemy.latched = false;
   return enemy;
@@ -148,10 +151,11 @@ function stepDewleech(player: Player, enemy: Enemy, dt: number): void {
 
   enemy.x = player.x;
   enemy.y = player.y;
-  if (dt > 0) changeOil(player, -DEWLEECH_DRAIN_PER_SECOND * dt);
+  if (dt > 0) applyContinuousDrain(player, DEWLEECH_DRAIN_PER_SECOND * dt);
 }
 
 function stepLivingEnemy(player: Player, enemy: Enemy, dt: number): void {
+  if (enemy.kind === 'stinger') enemy.recoveryRemaining = ageGraceTimer(enemy.recoveryRemaining ?? 0, dt);
   const wasStaggered = enemy.staggerRemaining > 0;
   const staggerTime = Math.min(enemy.staggerRemaining, dt);
   enemy.staggerRemaining -= staggerTime;
@@ -179,6 +183,7 @@ function stepLivingEnemy(player: Player, enemy: Enemy, dt: number): void {
     enemy.telegraph.remaining = Math.max(0, enemy.telegraph.remaining - activeTime);
     if (enemy.telegraph.remaining === 0) {
       enemy.telegraph = null;
+      enemy.recoveryRemaining = STINGER_TUNING.recoverySeconds;
       if (distance <= STINGER_TUNING.meleeRadius) applyOilEvent(player, 'enemy-contact');
     }
     return;
@@ -197,7 +202,7 @@ function stepLivingEnemy(player: Player, enemy: Enemy, dt: number): void {
     moveTowardPlayer(player, enemy, ENEMY_TUNING[enemy.kind].speed * activeTime);
   }
 
-  if (isStinger && Math.hypot(player.x - enemy.x, player.y - enemy.y) <= STINGER_TUNING.meleeRadius) {
+  if (isStinger && !enemy.recoveryRemaining && Math.hypot(player.x - enemy.x, player.y - enemy.y) <= STINGER_TUNING.meleeRadius) {
     enemy.telegraph = { kind: 'lunge', remaining: STINGER_TUNING.windupSeconds };
   }
 }
@@ -252,7 +257,7 @@ export function stepSporeClouds(player: Player, clouds: SporeCloud[], dt: number
     const activeTime = Math.max(0, Math.min(cloud.lifetimeRemaining, dt));
     if (activeTime > 0 && Math.hypot(player.x - cloud.x, player.y - cloud.y) <= SPORELING_TUNING.cloudRadius) {
       // Ongoing exposure drains oil throughout the time spent inside the cloud.
-      changeOil(player, -cloud.drain * activeTime);
+      applyContinuousDrain(player, cloud.drain * activeTime);
     }
     cloud.lifetimeRemaining = Math.max(0, cloud.lifetimeRemaining - activeTime);
     if (cloud.lifetimeRemaining === 0) clouds.splice(index, 1);

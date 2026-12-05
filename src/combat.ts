@@ -1,4 +1,4 @@
-import type { Player } from './player';
+import { HIT_GRACE_SECONDS, type Player } from './player';
 import {
   dewdropRestore, extraFlareCost, extraHitDrain, extraSwingRecovery, getRelicState,
   oilCap, outgoingDamageMultiplier, petalShieldCharges, storeReservoirOil, swingReachMultiplier,
@@ -37,7 +37,7 @@ export type OilSource = keyof typeof OIL_CHANGES;
 
 // Placeholder Glass Wick interaction: only existing discrete, dash-blockable hits
 // count; terrain, continuous exposure/latch drain and voluntary spending do not.
-const PLACEHOLDER_GLASS_WICK_HIT_SOURCES: readonly OilSource[] = [
+const DISCRETE_HIT_SOURCES: readonly OilSource[] = [
   'enemy-contact', 'enemy-projectile', 'boss-hit', 'sporeling-burst',
 ];
 
@@ -73,8 +73,19 @@ export function changeOil(player: Player, amount: number): void {
   player.runEnded = player.oil === 0;
 }
 
+// Unspecified entry/shield edge cases: continuous exposure stays live, and
+// a shield-absorbed hit counts as a resolved discrete hit for grace.
+const PLACEHOLDER_SHIELD_ABSORPTION_ARMS_HIT_GRACE = true;
+const PLACEHOLDER_ENTRY_GRACE_BLOCKS_CONTINUOUS_DRAIN = false;
+
+export function applyContinuousDrain(player: Player, drain: number): void {
+  if (PLACEHOLDER_ENTRY_GRACE_BLOCKS_CONTINUOUS_DRAIN && player.entryGraceRemaining > 0) return;
+  changeOil(player, -drain);
+}
+
 export function applyHit(player: Player, damage: number): void {
-  if (player.runEnded || player.dashRemaining > 0) return;
+  if (player.runEnded || player.dashRemaining > 0 ||
+      player.entryGraceRemaining > 0 || player.hitGraceRemaining > 0) return;
   const held = player.relics ?? [];
   const state = getRelicState(player);
   const drain = damage + extraHitDrain(held);
@@ -83,9 +94,11 @@ export function applyHit(player: Player, damage: number): void {
     // Placeholder: all existing discrete hits qualify; insufficient storage
     // pays what it can, and the shield absorbs the remainder.
     state.storedOil -= placeholderShieldStorageDebit(state.storedOil, drain);
+    if (PLACEHOLDER_SHIELD_ABSORPTION_ARMS_HIT_GRACE) player.hitGraceRemaining = HIT_GRACE_SECONDS;
     return;
   }
   changeOil(player, -drain);
+  if (drain > 0) player.hitGraceRemaining = HIT_GRACE_SECONDS;
 }
 
 export function applyOilEvent(player: Player, source: OilSource): void {
@@ -93,7 +106,7 @@ export function applyOilEvent(player: Player, source: OilSource): void {
   const amount = source === 'dewdrop' ? dewdropRestore(held)
     : source === 'flare' ? OIL_CHANGES.flare - extraFlareCost(held)
     : OIL_CHANGES[source];
-  if (PLACEHOLDER_GLASS_WICK_HIT_SOURCES.includes(source)) {
+  if (DISCRETE_HIT_SOURCES.includes(source)) {
     applyHit(player, -amount);
     return;
   }

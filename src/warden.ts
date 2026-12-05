@@ -1,4 +1,4 @@
-import { applyOilEvent, changeOil, swing } from './combat';
+import { applyContinuousDrain, applyOilEvent, swing } from './combat';
 import type { SporeCloud } from './flare';
 import { effectiveLightRadius } from './lighting';
 import { stepRoomRelicEffects } from './relics';
@@ -89,7 +89,7 @@ function stepClouds(player: Player, clouds: SporeCloud[], dt: number, dim: boole
     const cloud = clouds[index];
     const activeTime = Math.min(dt, cloud.lifetimeRemaining);
     if (dim && Math.hypot(player.x - cloud.x, player.y - cloud.y) <= WARDEN_CLOUD_RADIUS) {
-      changeOil(player, -cloud.drain * activeTime);
+      applyContinuousDrain(player, cloud.drain * activeTime);
     }
     cloud.lifetimeRemaining -= activeTime;
     if (cloud.lifetimeRemaining <= 0) clouds.splice(index, 1);
