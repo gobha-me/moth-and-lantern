@@ -289,6 +289,7 @@ function replaySeed(): void {
 function setLastDevice(device: 'keyboard' | 'gamepad'): void {
   lastDevice = device;
   document.documentElement.dataset.inputDevice = device;
+  menu.updateTitleDevice(device);
 }
 
 function requestFlare(): void {
@@ -408,10 +409,13 @@ window.addEventListener('keydown', (event) => {
 
   if (runState.phase === 'title') {
     // Leave Enter on the seed field and buttons to their native form actions.
-    if (event.key === 'Enter' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey &&
-      !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLButtonElement)) {
-      event.preventDefault();
-      menu.startRandomRun();
+    if (event.key === 'Enter') {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) {
+        event.preventDefault();
+      } else if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        menu.startRandomRun();
+      }
     }
     return;
   }

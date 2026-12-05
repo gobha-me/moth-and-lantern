@@ -14,8 +14,9 @@
  * Summary retains restart-run and exposes a same-seed button (proposed
  * data-testid="replay-seed"). No prompt/glyph changes in C2.
  *
- * Ambiguities: no title directional layout/initial-focus order prescribed
- * (test reachability; seed field may receive focus but typing is keyboard-only).
+ * Ambiguities: C2 did not prescribe title directional layout; C3 now
+ * focuses the title primary on load. Test reachability; seed field may
+ * receive focus but typing is keyboard-only.
  * A on the summary's replay button vs unconditional new seed is not asserted:
  * X shortcut and A on the primary are tested. C7 owns pause/auto-pause UI,
  * not these tests. The fade itself pauses simulation; one-shot edges sampled
@@ -686,7 +687,7 @@ async function expectOutlined(control: Locator) {
 
 test('gamepad title establishes visible primary focus even on inert B', async ({ page }) => {
   await load(page);
-  await expect(page.getByTestId('random-seed')).not.toBeFocused();
+  await expect(page.getByTestId('random-seed')).toBeFocused();
   await tap(page, BUTTON.B);
   await expectOutlined(page.getByTestId('random-seed'));
   await tap(page, BUTTON.A);
