@@ -21,6 +21,8 @@ export interface Room {
   entries: string[];
   enemies: EnemySpawn[];
   shrineOffers: string[];
+  /** Remaining ranks of the shrine's seeded offer shuffle, after the preview pair. */
+  shrineOfferReserve?: string[];
   dewdrops: RoomPosition[];
 }
 
@@ -36,7 +38,7 @@ export interface Run {
 }
 
 const ENEMY_KINDS: readonly EnemyKind[] = ['stinger', 'sporeling', 'lurewing', 'dewleech'];
-// Repeat offers across shrines are allowed; membership-based effects do not compound copies.
+// All ten catalogue relics are implemented. Skipped offers may recur.
 const SHRINE_OFFER_IDS = RELICS.map(relic => relic.id);
 const EXTRA_ROOM_PATHS = [
   null,
@@ -67,7 +69,7 @@ function connectRooms(from: Room, to: Room): void {
   to.entries.push(from.id);
 }
 
-function generateFloor(floorIndex: number, random: () => number): Floor {
+function generateFloor(floorIndex: number, random: () => number, seed: string): Floor {
   const extraRoomPath = EXTRA_ROOM_PATHS[randomIndex(random, EXTRA_ROOM_PATHS.length)];
   const roomTypes: RoomType[] = ['combat', 'combat', 'hazard', 'combat', 'combat', 'combat', 'combat'];
   const quietCandidates = [1, 3, 4, 5, 6];
@@ -100,6 +102,16 @@ function generateFloor(floorIndex: number, random: () => number): Floor {
       const offset = 1 + randomIndex(random, SHRINE_OFFER_IDS.length - 1);
       const second = (first + offset) % SHRINE_OFFER_IDS.length;
       room.shrineOffers.push(SHRINE_OFFER_IDS[first], SHRINE_OFFER_IDS[second]);
+      // Keep the original two seeded ranks and world RNG consumption. Shuffle
+      // the remaining ranks locally so filtering never changes the room layout
+      // or the order of candidates at any other shrine.
+      const reserve = SHRINE_OFFER_IDS.filter(id => !room.shrineOffers.includes(id));
+      const shrineRandom = mulberry32(hashSeed(`${seed}:${room.id}:offers`));
+      for (let i = reserve.length - 1; i > 0; i--) {
+        const j = randomIndex(shrineRandom, i + 1);
+        [reserve[i], reserve[j]] = [reserve[j], reserve[i]];
+      }
+      room.shrineOfferReserve = reserve;
     } else if (type === 'quiet') {
       room.dewdrops.push(randomPosition(random));
     }
@@ -135,7 +147,7 @@ function generateFloor(floorIndex: number, random: () => number): Floor {
 
 export function generateRun(seed: string): Run {
   const random = mulberry32(hashSeed(seed));
-  const floors = Array.from({ length: 3 }, (_, index) => generateFloor(index, random));
+  const floors = Array.from({ length: 3 }, (_, index) => generateFloor(index, random, seed));
 
   // The last floor end has no exit and hands off to the Warden encounter.
   for (let index = 1; index < floors.length; index += 1) {

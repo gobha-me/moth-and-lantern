@@ -35,7 +35,7 @@ const OIL_CHANGES = {
 
 export type OilSource = keyof typeof OIL_CHANGES;
 
-// Placeholder Glass Wick interaction: only existing discrete, dash-blockable hits
+// Glass Wick interaction: only accepted discrete, dash-blockable hits
 // count; terrain, continuous exposure/latch drain and voluntary spending do not.
 const DISCRETE_HIT_SOURCES: readonly OilSource[] = [
   'enemy-contact', 'enemy-projectile', 'boss-hit', 'sporeling-burst',
