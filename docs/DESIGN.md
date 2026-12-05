@@ -394,6 +394,12 @@ Decision · Arete · 2026-12-05 09:25 ET · Koster, *A Theory of Fun*; Schell (l
 Decision · Arete · 2026-12-05 09:25 ET · Xbox Accessibility Guideline 101 (26 px at 1080p console, 52 px at 4K, 200% scaling); Steamworks Steam Deck and Steam Machine compatibility page (9 px minimum at 1280×800, 12 px recommended); Xbox screen areas (title-safe 90%) and Windows 10-foot experience paper (85–90%); WCAG 2.x 1.4.1, 1.4.3, 1.4.6, 1.4.11 · **Body text 2.6% of screen height (28 px at 1080p), caption never below 22 px, 5% safe inset, 7:1 text contrast on opaque panels, gameplay text in the DOM, glyphs at least 36 px.** Reason: the playtest read the game from a couch; today's 14–16 px text is half the console minimum, and the numbers above also work on a handheld and a 4K TV.
 
 
+**Art-facing rulings (Decision · Arete · 2026-12-05 09:40 ET · Sakurai, *Thinking about game design* on generous hitboxes; Enter the Gungeon and bullet-hell convention of a small player hurtbox; WCAG 2.1 SC 2.3.1 (three flashes) · reason: contact must feel fair in the player's favour, and nothing may strobe).**
+- **Hit areas:** the art grows to 14–16 px. The **player's hurtbox stays small** (radius 4). **Enemies' hittable area grows to match their art** (radius about 7), so a swing that visibly connects lands. Enemy contact-damage radius goes up modestly to 5–6.
+- **Door glyphs:** inside the door's dark centre at 13×13. The door is the icon.
+- **Hit grace:** a steady ghost for the whole grace (dimmed, dotted rim), with no flicker or pulse.
+- **Flame read:** three sizes at oil ≤35, 36–70 and >70. 35 matches the light-floor point. The gauge number carries the exact value.
+
 ## 8. Anti-pattern check {#ml.antipatterns}
 
 | # | Anti-pattern | Source lens | Risk here | Fix |
