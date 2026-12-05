@@ -22,8 +22,8 @@
  *
  * A warning on a specific offer has data-testid="shrine-relic-warning" and
  * data-relic-id equal to the warned offer ID. It is visible and contains the
- * DESIGN §5 line "Black Glass wants you dim". It may be inside or adjacent
- * to the offer button; styling and other copy are unconstrained.
+ * DESIGN §5 line "Steady Flame keeps your light wide, so Nightcloak hides you less."
+ * Preserve #53: amber warning below the offer button within its card.
  * A plain production build must not register window.__ml at all.
  * Clock remains paused except for advances in 1/60 s frame intervals.
  */
@@ -44,7 +44,7 @@ const GLASS = 'glass-wick';
 const NIGHT = 'nightcloak';
 const STEADY = 'steady-flame';
 const BLACK = 'black-glass';
-const WARNING = 'Black Glass wants you dim';
+const WARNING = 'Steady Flame keeps your light wide, so Nightcloak hides you less.';
 const FRAME_MS = 1000 / 60;
 const run = promisify(execFile);
 
@@ -379,8 +379,11 @@ test('Nightcloak prevents out-of-radius pursuit and pollen attraction but preser
   expect((await roomState(page)).pollen).toEqual([outsideMote]);
 });
 
-for (const [held, offered] of [[STEADY, BLACK], [BLACK, STEADY]]) {
-  test(`shrine warns only on offered ${offered} when ${held} is already held`, async ({ page }) => {
+for (const [held, offered, warns] of [
+  [STEADY, NIGHT, true], [NIGHT, STEADY, true],
+  [STEADY, BLACK, false], [BLACK, STEADY, false],
+] as const) {
+  test(`shrine ${warns ? "warns only on" : "does not warn on"} offered ${offered} when ${held} is already held`, async ({ page }) => {
     const world = await boot(page, seedWithOffers(held, offered));
     const first = await reachShrine(page, world, 0);
     for (const id of first.shrineOffers) await expect(warning(page, id)).toBeHidden();
@@ -392,12 +395,24 @@ for (const [held, offered] of [[STEADY, BLACK], [BLACK, STEADY]]) {
     // Selecting Steady Flame from full oil must enforce the cap, not just
     // limit future refills. The reverse order starts with ordinary full oil.
     expect(await oil(page)).toBe(held === STEADY ? 80 : 100);
-    const second = await reachShrine(page, world, 1);
-    await expect(offer(page, offered)).toBeEnabled();
-    await expect(warning(page, offered)).toBeVisible();
-    await expect(warning(page, offered)).toContainText(WARNING);
-    for (const id of second.shrineOffers.filter(id => id !== offered)) {
-      await expect(warning(page, id)).toBeHidden();
+    await reachShrine(page, world, 1);
+    const target = offer(page, offered);
+    await expect(target).toBeEnabled();
+    if (warns) {
+      const card = page.getByTestId('shrine-card').filter({ has: target });
+      const note = card.getByTestId('shrine-relic-warning');
+      await expect(note).toHaveCount(1);
+      await expect(warning(page, offered)).toBeVisible();
+      await expect(note).toHaveText(WARNING);
+      await expect(note).toHaveCSS('color', 'rgb(255, 202, 131)');
+      const buttonBox = (await target.boundingBox())!;
+      const warningBox = (await note.boundingBox())!;
+      expect(warningBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height - 1);
+      await expect(page.getByTestId('shrine-relic-warning')).toHaveCount(1);
+    } else {
+      // Only the former conflict is forbidden; a simultaneously offered
+      // Nightcloak can still legitimately warn when Steady Flame is held.
+      await expect(warning(page, offered)).toBeHidden();
     }
     // The warning informs rather than forbids this legitimate combination.
     await takeRelic(page, offered);

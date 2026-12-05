@@ -3,7 +3,7 @@
  * - In #ui-layer, data-testid="shrine-brighten" identifies the actionable
  *   brighten control; data-testid="shrine-relic" identifies each of the two
  *   actionable offer controls, with data-relic-id equal to the opaque seeded
- *   Room.shrineOffers ID it represents. These are clickable, accessible
+ *   live filtered shrine offer ID it represents (#51). These are clickable, accessible
  *   controls. The IDs are automation hooks, not prescribed display copy.
  *   At any live arrival oil, all three options are visible and enabled.
  * - A real choice updates live oil/inventory, then makes further choices
@@ -29,7 +29,10 @@ import { finishRoomFade } from './room-transition';
 import { expect, test, type Page } from '@playwright/test';
 import { preview, type PreviewServer } from 'vite';
 import { MAX_OIL } from '../src/player';
+import { createShrine, type ShrineState } from '../src/shrine';
 import { generateRun, type Floor, type Room, type Run } from '../src/run';
+
+const open: (room: Room, oil: number, held?: readonly string[]) => ShrineState = createShrine;
 
 type ArenaSnapshot = { kind: 'room'; floorIndex: number; roomId: string } | { kind: 'warden' } | null;
 type Hook = {
@@ -149,7 +152,10 @@ async function visibleOffers(page: Page, shrine: Room): Promise<string[]> {
     ids.push(id!);
   }
   expect(new Set(ids).size).toBe(2);
-  expect([...ids].sort()).toEqual([...shrine.shrineOffers].sort());
+  const held = await relics(page);
+  const expected = held.length === 0 ? shrine.shrineOffers : open(shrine, await oil(page), held).offers;
+  expect([...ids].sort()).toEqual([...expected].sort());
+  for (const id of ids) expect(held).not.toContain(id);
   return ids;
 }
 
@@ -258,11 +264,11 @@ test('choosing a relic at each of the three terminal shrines banks at most three
     const shrine = await reachShrine(page, world, floorIndex);
     const ids = await visibleOffers(page, shrine);
     const arrivalOil = await oil(page);
-    // Select distinct IDs for this seed, without deciding ML-11's duplicate
-    // relic semantics or assuming a particular order in the rendered UI.
-    const pick = shrine.shrineOffers.find((id) => !held.includes(id));
-    const index = ids.indexOf(pick ?? '');
-    expect(index, 'this seed offers a not-yet-held ID').toBeGreaterThanOrEqual(0);
+    // #51: every live offer must be unheld, even if the generated
+    // empty-inventory preview contains an already acquired relic.
+    for (const id of ids) expect(held).not.toContain(id);
+    const preferred = shrine.shrineOffers.find(id => !held.includes(id) && ids.includes(id));
+    const index = preferred === undefined ? 0 : ids.indexOf(preferred);
     await offerControls(page).nth(index).click();
     held.push(ids[index]);
     await assertExclusive(page, arrivalOil, held);
