@@ -53,7 +53,8 @@ const PLACEHOLDER_RESTART_KEY = 'Enter';
 const PLACEHOLDER_WARDEN_ARENA = { x: NATIVE_WIDTH / 2, y: NATIVE_HEIGHT / 2 };
 const PLACEHOLDER_PETAL_COUNT = 6;
 const GAME_KEYS = new Set([
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyE',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ShiftLeft', 'ShiftRight', 'Space', 'KeyE',
 ]);
 
 declare global {
@@ -283,9 +284,13 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (runState.phase === 'title') {
-    if (event.code !== 'KeyE' || event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
-      event.target instanceof HTMLInputElement) return;
-    startRun(menu.enteredSeed());
+    // Leave Enter on the seed field and buttons to their native form actions.
+    if (event.key === 'Enter' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      menu.startRandomRun();
+    }
+    return;
   }
 
   if (runState.phase !== 'playing' || player.runEnded) return;
