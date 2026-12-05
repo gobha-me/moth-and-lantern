@@ -53,7 +53,8 @@ const PLACEHOLDER_RESTART_KEY = 'Enter';
 const PLACEHOLDER_WARDEN_ARENA = { x: NATIVE_WIDTH / 2, y: NATIVE_HEIGHT / 2 };
 const PLACEHOLDER_PETAL_COUNT = 6;
 const GAME_KEYS = new Set([
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyE',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ShiftLeft', 'ShiftRight', 'Space', 'KeyE',
 ]);
 
 declare global {
