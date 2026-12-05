@@ -5,12 +5,11 @@
  *   actionable offer controls, with data-relic-id equal to the opaque seeded
  *   Room.shrineOffers ID it represents. These are clickable, accessible
  *   controls. The IDs are automation hooks, not prescribed display copy.
- *   At arrival with enough oil, all three options are visible and enabled.
+ *   At any live arrival oil, all three options are visible and enabled.
  * - A real choice updates live oil/inventory, then makes further choices
- *   at that shrine unavailable (hidden, disabled, or refused without effect).
- *   The existing Leave shrine control can advance the floor after resolution
- *   if the game does not advance automatically on a choice. No assertion
- *   selects behavior for skipping, low oil, visual layout, or new keys.
+ *   at that shrine unavailable. Per #53, Leave shrine is locked until a
+ *   choice, then enabled; the choice does not itself leave the shrine.
+ *   See e2e/shrine-rework.spec.ts for the new UI and keyboard contract.
  * - Preserve window.__ml.getOil(), getRun(), getArenaState() and add
  *   getRelics(): readonly string[] (detached snapshot of runState.relics
  *   during active play). Only register under the existing DEV /
@@ -176,9 +175,10 @@ async function assertExclusive(page: Page, expectedOil: number, expectedRelics: 
 
 async function leaveResolvedShrine(page: Page, world: Run, floorIndex: number): Promise<void> {
   const state = await arena(page);
-  if (state?.kind === 'room' && state.roomId === world.floors[floorIndex].endRoomId) {
-    await page.locator('#room-exits').getByRole('button', { name: 'Leave shrine' }).click();
-  }
+  expect(state).toMatchObject({ kind: 'room', floorIndex, roomId: world.floors[floorIndex].endRoomId });
+  const leave = page.locator('#room-exits').getByRole('button', { name: 'Leave shrine' });
+  await expect(leave).toBeEnabled();
+  await leave.click();
   if (floorIndex + 1 < world.floors.length) {
     expect(await arena(page)).toMatchObject({
       kind: 'room', floorIndex: floorIndex + 1, roomId: world.floors[floorIndex + 1].startRoomId,
@@ -190,11 +190,11 @@ async function leaveResolvedShrine(page: Page, world: Run, floorIndex: number): 
 
 test('brightening at the first shrine refills live oil but awards no relic, and locks the choice', async ({ page }) => {
   const world = await boot(page);
-  await spendBeforeShrine(page);
+  await spendBeforeShrine(page, 10); // 20 oil: below the retired eligibility gate.
   const shrine = await reachShrine(page, world, 0);
   await visibleOffers(page, shrine);
   const arrivalOil = await oil(page);
-  expect(arrivalOil).toBeGreaterThanOrEqual(25);
+  expect(arrivalOil).toBe(20);
   expect(arrivalOil).toBeLessThan(MAX_OIL);
   expect(await relics(page)).toEqual([]);
 
@@ -213,7 +213,7 @@ test('taking a relic preserves arrival oil, banks only the chosen ID, and surviv
   const shrine = await reachShrine(page, world, 0);
   const ids = await visibleOffers(page, shrine);
   const arrivalOil = await oil(page);
-  expect(arrivalOil).toBeGreaterThanOrEqual(25);
+  expect(arrivalOil).toBe(68);
   expect(arrivalOil).toBeLessThan(MAX_OIL);
   expect(await relics(page)).toEqual([]);
 
@@ -288,6 +288,10 @@ test('plain production bundle never registers window.__ml, including in the shri
     await startRun(page, SEED);
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
     await reachShrine(page, generateRun(SEED), 0, false);
+    expect(await page.evaluate(() => '__ml' in window)).toBe(false);
+    await brightenControl(page).click(); // full-oil Move on
+    expect(await page.evaluate(() => '__ml' in window)).toBe(false);
+    await page.getByRole('button', { name: 'Leave shrine' }).click();
     expect(await page.evaluate(() => '__ml' in window)).toBe(false);
   } finally {
     await server?.close();

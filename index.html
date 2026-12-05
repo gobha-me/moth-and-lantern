@@ -29,18 +29,26 @@
         pointer-events: auto;
       }
       #room-exits button { font: inherit; cursor: pointer; }
-      /* Placeholder shrine layout, alongside the existing room exits. */
-      .placeholder-shrine-choices {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        align-items: center;
-        flex-basis: 100%;
+      /* Placeholder shrine visual dimensions and colors, pending art direction. */
+      .shrine-panel { display: grid; gap: 0.5rem; flex-basis: 100%; min-width: 0; }
+      .shrine-panel h2, .shrine-panel h3, .shrine-panel p { margin: 0; }
+      .shrine-panel h2 { color: #ffca83; font-size: 1.1rem; }
+      .shrine-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+      .shrine-card {
+        display: flex; flex-direction: column; gap: 0.5rem;
+        padding: 0.65rem; border: 1px solid #776953; border-radius: 0.35rem;
+        background: #10131c; overflow-wrap: anywhere;
       }
-      .placeholder-shrine-offer { display: grid; gap: 0.2rem; align-items: start; }
-      .placeholder-shrine-warning { color: #ffca83; font-size: 0.8rem; }
-      #room-exits:has(.placeholder-shrine-choices) { right: 0.75rem; }
-      #room-exits .placeholder-shrine-choices button:disabled { cursor: default; opacity: 0.65; }
+      .shrine-card h3 { color: #ffca83; font-size: 1rem; }
+      .shrine-card [data-testid="shrine-card-consequence"] { margin-top: auto; font-weight: 600; }
+      .shrine-card.not-taken { background: #25272d; border-color: #666; color: #bdbdbd; }
+      .shrine-card.not-taken h3 { color: inherit; }
+      .shrine-warning { color: #ffca83; font-size: 0.8rem; }
+      .shrine-not-taken { font-style: italic; }
+      #room-exits:has(.shrine-panel) { right: 0.75rem; max-height: calc(100% - 1.5rem); overflow: auto; }
+      #room-exits button:disabled { cursor: default; opacity: 0.65; }
+      #room-exits button:focus-visible { outline: 2px solid #a9d6ff; outline-offset: 2px; }
+      .shrine-panel > button { justify-self: start; }
       .run-screen {
         position: absolute;
         inset: 0;

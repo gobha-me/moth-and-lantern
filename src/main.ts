@@ -6,12 +6,12 @@ import { readKeyboard } from './input';
 import { createLightingMask } from './lighting';
 import { createPlayer, stepPlayer, type Player } from './player';
 import {
-  getRelicState, resetRoomRelicEffects, storeReservoirOil, swingReachMultiplier,
+  getRelicState, oilCap, resetRoomRelicEffects, storeReservoirOil, swingReachMultiplier,
   PLACEHOLDER_EMBER_TRAIL_RADIUS, type Point, type RelicState,
 } from './relics';
 import { generateRun, type EnemyKind, type Room, type Run } from './run';
 import { createRunMenu, randomSeed, recordBestRun, recordRunStart, type RunSummary } from './run-menu';
-import { brighten, createShrine, isShrineResolved, pourReservoirAtShrine, takeRelic, type ShrineState } from './shrine';
+import { brighten, createShrine, isShrineResolved, pourReservoirAtShrine, shrineChoiceRecord, takeRelic, type ShrineChoiceEntry, type ShrineChoiceRecord, type ShrineState } from './shrine';
 import {
   createWarden,
   getWardenOutcome,
@@ -42,8 +42,6 @@ const PLACEHOLDER_DEATH_ANIMATION_MS = 240;
 const PLACEHOLDER_RESTART_KEY = 'Enter';
 const PLACEHOLDER_WARDEN_ARENA = { x: NATIVE_WIDTH / 2, y: NATIVE_HEIGHT / 2, playerOffset: 56 };
 const PLACEHOLDER_PETAL_COUNT = 6;
-const PLACEHOLDER_ALLOW_UNRESOLVED_SHRINE_EXIT = true;
-const PLACEHOLDER_SHRINE_ACTIVATION_KEYS = new Set(['Space', 'Enter']);
 const GAME_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyE',
 ]);
@@ -62,6 +60,7 @@ declare global {
       getRelicState(): RelicState;
       arrangeReservoirTestOil(amount: number): void;
       getRelics(): readonly string[];
+      getShrineChoiceLog(): readonly ShrineChoiceEntry[];
       getArenaState(): ArenaSnapshot;
       leaveShrine(roomId: string, fixture?: { meleeOil: number; health: number }): boolean;
       renderLightingFrame(oil: number, drawScene: (context: CanvasRenderingContext2D) => void): void;
@@ -97,6 +96,8 @@ type RunState =
 const { canvas, context } = getCanvas();
 let player = createPlayer(NATIVE_WIDTH / 2, NATIVE_HEIGHT / 2);
 let runState: RunState = { phase: 'title' };
+// Per-run room-keyed choices, in acceptance order; no replay of awards.
+const shrineChoices = new Map<string, ShrineChoiceRecord>();
 const heldKeys = new Set<string>();
 let dashRequested = false;
 let swingRequested = false;
@@ -106,10 +107,13 @@ let swingFlash: { x: number; y: number; angle: number; remaining: number } | und
 const menu = createRunMenu(startRun, restartRun, takeRoomExit, chooseShrine, pourReservoir);
 
 function createRoomLocation(floorIndex: number, room: Room): RoomLocation {
-  return {
-    kind: 'room', floorIndex, room, arena: createArena(room),
-    shrine: room.type === 'shrine' ? createShrine(room, player.oil) : null,
-  };
+  const shrine = room.type === 'shrine' ? createShrine(room, player.oil) : null;
+  const choice = shrineChoices.get(room.id);
+  if (shrine && choice) {
+    shrine.resolved = true;
+    shrine.relicId = choice.relicId;
+  }
+  return { kind: 'room', floorIndex, room, arena: createArena(room), shrine };
 }
 
 function chooseShrine(shrine: ShrineState, relicId: string | null): void {
@@ -117,9 +121,13 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
       runState.location.shrine !== shrine || player.runEnded || isShrineResolved(shrine)) return;
 
   // Existing gameplay can spend oil in shrine rooms, so transact on live oil.
-  shrine.oil = player.oil;
-  const accepted = relicId === null ? brighten(shrine) : takeRelic(shrine, relicId);
+  const roomId = runState.location.room.id;
+  const oilBefore = player.oil;
+  const capBefore = oilCap(runState.relics);
+  shrine.oil = oilBefore;
+  const accepted = relicId === null ? brighten(shrine, capBefore) : takeRelic(shrine, relicId);
   if (accepted) {
+    shrineChoices.set(roomId, shrineChoiceRecord(roomId, oilBefore, capBefore, relicId));
     if (shrine.relicId !== null) runState.relics.push(shrine.relicId);
     // Run the atomic shrine award through the live cap, including when the
     // newly acquired relic lowers the cap below the player's arrival oil.
@@ -127,7 +135,7 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
     shrine.oil = player.oil;
     canvas.focus();
   }
-  menu.updateShrine(shrine, player);
+  menu.updateShrine(shrine, player, shrineChoices.get(runState.location.room.id));
 }
 
 function pourReservoir(): void {
@@ -135,7 +143,7 @@ function pourReservoir(): void {
   const { room, shrine } = runState.location;
   if (!shrine || !pourReservoirAtShrine(player, room)) return;
   shrine.oil = player.oil;
-  menu.updateShrine(shrine, player);
+  menu.updateShrine(shrine, player, shrineChoices.get(room.id));
   canvas.focus();
 }
 
@@ -143,7 +151,7 @@ function syncShrineOil(location: RoomLocation): void {
   const { shrine } = location;
   if (shrine && shrine.oil !== player.oil) {
     shrine.oil = player.oil;
-    menu.updateShrine(shrine, player);
+    menu.updateShrine(shrine, player, shrineChoices.get(location.room.id));
   }
 }
 
@@ -155,6 +163,7 @@ function clearGameInput(): void {
 
 function startRun(seed: string): void {
   const world = generateRun(seed);
+  shrineChoices.clear();
   player = createPlayer(PLACEHOLDER_ROOM_ENTRY.x, PLACEHOLDER_ROOM_ENTRY.y);
   const relics: string[] = [];
   player.relics = relics;
@@ -178,7 +187,7 @@ function takeRoomExit(exitId: string | null): Warden | null {
   if (runState.phase !== 'playing' || runState.location.kind !== 'room' || player.runEnded) return null;
 
   const { world, location: { floorIndex, room, shrine } } = runState;
-  if (!PLACEHOLDER_ALLOW_UNRESOLVED_SHRINE_EXIT && shrine && !isShrineResolved(shrine)) return null;
+  if (shrine && !isShrineResolved(shrine)) return null;
   const destination = resolveRoomExit(world, floorIndex, room.id, exitId);
   if (!destination) return null;
 
@@ -209,7 +218,8 @@ function takeRoomExit(exitId: string | null): Warden | null {
   dashRequested = false;
   swingRequested = false;
   swingFlash = undefined;
-  menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine, player);
+  menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine, player,
+    shrineChoices.get(destination.room.id));
   canvas.focus();
   return null;
 }
@@ -232,9 +242,9 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (runState.phase !== 'playing' || player.runEnded) return;
-  // Placeholder keyboard behavior: native button activation, no new game hotkeys.
-  if (PLACEHOLDER_SHRINE_ACTIVATION_KEYS.has(event.code) &&
-      event.target instanceof HTMLButtonElement && event.target.closest('.placeholder-shrine-choices')) return;
+  // Let every focused panel button use native keyboard activation, not a swing.
+  if ((event.code === 'Space' || event.code === 'Enter') &&
+      event.target instanceof HTMLButtonElement && event.target.closest('#ui-layer')) return;
   if (!GAME_KEYS.has(event.code)) return;
   event.preventDefault();
   heldKeys.add(event.code);
@@ -285,6 +295,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
     },
     getRun: () => runState.phase === 'title' ? null : runState.world,
     getRelics: () => runState.phase === 'playing' ? [...runState.relics] : [],
+    getShrineChoiceLog: () => [...shrineChoices.values()].map(({ roomId, oilBefore, oilBand, choice, relicId }) =>
+      ({ roomId, oilBefore, oilBand, choice, relicId })),
     getArenaState() {
       if (runState.phase !== 'playing') return null;
       const { location } = runState;
@@ -300,7 +312,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
 
       const floorIndex = runState.world.floors.findIndex((floor) => floor.endRoomId === roomId);
       const shrine = runState.world.floors[floorIndex]?.rooms.find((room) => room.id === roomId);
-      if (shrine?.type !== 'shrine') return false;
+      if (shrine?.type !== 'shrine' || !shrineChoices.has(roomId)) return false;
 
       runState.location = createRoomLocation(floorIndex, shrine);
       const warden = takeRoomExit(shrine.exits[0] ?? null);
