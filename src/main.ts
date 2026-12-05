@@ -7,6 +7,7 @@ import { createLightingMask } from './lighting';
 import { createPlayer, stepPlayer, type Player } from './player';
 import { generateRun, type Room, type Run } from './run';
 import { createRunMenu, randomSeed, recordBestRun, recordRunStart, type RunSummary } from './run-menu';
+import { brighten, createShrine, isShrineResolved, takeRelic, type ShrineState } from './shrine';
 import {
   createWarden,
   getWardenOutcome,
@@ -34,6 +35,8 @@ const PLACEHOLDER_DEATH_ANIMATION_MS = 240;
 const PLACEHOLDER_RESTART_KEY = 'Enter';
 const PLACEHOLDER_WARDEN_ARENA = { x: NATIVE_WIDTH / 2, y: NATIVE_HEIGHT / 2, playerOffset: 56 };
 const PLACEHOLDER_PETAL_COUNT = 6;
+const PLACEHOLDER_ALLOW_UNRESOLVED_SHRINE_EXIT = true;
+const PLACEHOLDER_SHRINE_ACTIVATION_KEYS = new Set(['Space', 'Enter']);
 const GAME_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyE',
 ]);
@@ -43,6 +46,7 @@ declare global {
     __ml?: {
       getOil(): number;
       getRun(): Run | null;
+      getRelics(): readonly string[];
       getArenaState(): ArenaSnapshot;
       leaveShrine(roomId: string, fixture?: { meleeOil: number; health: number }): boolean;
       renderLightingFrame(oil: number, drawScene: (context: CanvasRenderingContext2D) => void): void;
@@ -58,8 +62,9 @@ function getCanvas(): { canvas: HTMLCanvasElement; context: CanvasRenderingConte
   return { canvas, context };
 }
 
+type RoomLocation = { kind: 'room'; floorIndex: number; room: Room; arena: Arena; shrine: ShrineState | null };
 type RunLocation =
-  | { kind: 'room'; floorIndex: number; room: Room; arena: Arena }
+  | RoomLocation
   | { kind: 'warden'; warden: Warden };
 
 type ArenaSnapshot = null | { kind: 'warden' } | (Arena & {
@@ -82,7 +87,37 @@ let dashRequested = false;
 let swingRequested = false;
 let swingFlash: { x: number; y: number; angle: number; remaining: number } | undefined;
 
-const menu = createRunMenu(startRun, restartRun, takeRoomExit);
+const menu = createRunMenu(startRun, restartRun, takeRoomExit, chooseShrine);
+
+function createRoomLocation(floorIndex: number, room: Room): RoomLocation {
+  return {
+    kind: 'room', floorIndex, room, arena: createArena(room),
+    shrine: room.type === 'shrine' ? createShrine(room, player.oil) : null,
+  };
+}
+
+function chooseShrine(shrine: ShrineState, relicId: string | null): void {
+  if (runState.phase !== 'playing' || runState.location.kind !== 'room' ||
+      runState.location.shrine !== shrine || player.runEnded || isShrineResolved(shrine)) return;
+
+  // Existing gameplay can spend oil in shrine rooms, so transact on live oil.
+  shrine.oil = player.oil;
+  const accepted = relicId === null ? brighten(shrine) : takeRelic(shrine, relicId);
+  if (accepted) {
+    changeOil(player, shrine.oil - player.oil);
+    if (shrine.relicId !== null) runState.relics.push(shrine.relicId);
+    canvas.focus();
+  }
+  menu.updateShrine(shrine);
+}
+
+function syncShrineOil(location: RoomLocation): void {
+  const { shrine } = location;
+  if (shrine && !isShrineResolved(shrine) && shrine.oil !== player.oil) {
+    shrine.oil = player.oil;
+    menu.updateShrine(shrine);
+  }
+}
 
 function clearGameInput(): void {
   heldKeys.clear();
@@ -97,11 +132,11 @@ function startRun(seed: string): void {
   swingFlash = undefined;
   const floor = world.floors[0];
   const room = floor.rooms.find((candidate) => candidate.id === floor.startRoomId)!;
-  const location: RunLocation = { kind: 'room', floorIndex: 0, room, arena: createArena(room) };
+  const location = createRoomLocation(0, room);
   runState = { phase: 'playing', world, startedAt: performance.now(), location, relics: [] };
   recordRunStart(world.seed);
   menu.hide();
-  menu.showRoom(1, room);
+  menu.showRoom(1, room, location.shrine);
   canvas.focus();
 }
 
@@ -112,7 +147,8 @@ function restartRun(): void {
 function takeRoomExit(exitId: string | null): Warden | null {
   if (runState.phase !== 'playing' || runState.location.kind !== 'room' || player.runEnded) return null;
 
-  const { world, location: { floorIndex, room } } = runState;
+  const { world, location: { floorIndex, room, shrine } } = runState;
+  if (!PLACEHOLDER_ALLOW_UNRESOLVED_SHRINE_EXIT && shrine && !isShrineResolved(shrine)) return null;
   const destination = resolveRoomExit(world, floorIndex, room.id, exitId);
   if (!destination) return null;
 
@@ -133,7 +169,7 @@ function takeRoomExit(exitId: string | null): Warden | null {
   }
 
   // Placeholder transition: immediate room load, with a fresh arena and centered entry.
-  runState.location = { ...destination, arena: createArena(destination.room) };
+  runState.location = createRoomLocation(destination.floorIndex, destination.room);
   player.x = PLACEHOLDER_ROOM_ENTRY.x;
   player.y = PLACEHOLDER_ROOM_ENTRY.y;
   player.facingX = 1;
@@ -142,7 +178,7 @@ function takeRoomExit(exitId: string | null): Warden | null {
   dashRequested = false;
   swingRequested = false;
   swingFlash = undefined;
-  menu.showRoom(destination.floorIndex + 1, destination.room);
+  menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine);
   canvas.focus();
   return null;
 }
@@ -165,6 +201,9 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (runState.phase !== 'playing' || player.runEnded) return;
+  // Placeholder keyboard behavior: native button activation, no new game hotkeys.
+  if (PLACEHOLDER_SHRINE_ACTIVATION_KEYS.has(event.code) &&
+      event.target instanceof HTMLButtonElement && event.target.closest('.placeholder-shrine-choices')) return;
   if (!GAME_KEYS.has(event.code)) return;
   event.preventDefault();
   heldKeys.add(event.code);
@@ -175,7 +214,10 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyE') {
     const { location } = runState;
     if (location.kind === 'warden') flare(player, [], location.warden.sporeClouds);
-    else flareArena(player, location.arena);
+    else {
+      flareArena(player, location.arena);
+      syncShrineOil(location);
+    }
   }
 });
 window.addEventListener('keyup', (event) => heldKeys.delete(event.code));
@@ -190,6 +232,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
   window.__ml = {
     getOil: () => player.oil,
     getRun: () => runState.phase === 'title' ? null : runState.world,
+    getRelics: () => runState.phase === 'playing' ? [...runState.relics] : [],
     getArenaState() {
       if (runState.phase !== 'playing') return null;
       const { location } = runState;
@@ -207,7 +250,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
       const shrine = runState.world.floors[floorIndex]?.rooms.find((room) => room.id === roomId);
       if (shrine?.type !== 'shrine') return false;
 
-      runState.location = { kind: 'room', floorIndex, room: shrine, arena: createArena(shrine) };
+      runState.location = createRoomLocation(floorIndex, shrine);
       const warden = takeRoomExit(shrine.exits[0] ?? null);
       if (warden && fixture) {
         warden.health = fixture.health;
@@ -266,6 +309,7 @@ function update(dt: number): void {
   if (location.kind === 'warden') stepWarden(player, location.warden, dt);
   else {
     stepArena(player, location.arena, dt);
+    syncShrineOil(location);
     const exit = findArenaExit(player, location.arena);
     if (exit) takeRoomExit(exit.destinationRoomId);
   }

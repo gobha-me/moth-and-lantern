@@ -1,9 +1,16 @@
 import type { Room } from './run';
+import { BRIGHTEN_COST, canBrighten, isShrineResolved, type ShrineState } from './shrine';
 
 const PLACEHOLDER_STORAGE_KEY = 'moth-and-lantern.run-history.v1';
 const PLACEHOLDER_NO_RECORD = '—';
 const PLACEHOLDER_NO_RELICS = 'None';
 const PLACEHOLDER_VICTORY_TITLE = 'Run complete';
+const PLACEHOLDER_SHRINE_COPY = {
+  group: 'Bloom shrine choices',
+  brighten: `Brighten (${BRIGHTEN_COST} oil)`,
+  relic: (id: string) => `Take ${id}`,
+  resolved: 'Choice made',
+};
 
 export interface RunSummary {
   seed: string;
@@ -85,6 +92,7 @@ export function createRunMenu(
   startRun: (seed: string) => void,
   restartRun: () => void,
   takeRoomExit: (exitId: string | null) => void,
+  chooseShrine: (shrine: ShrineState, relicId: string | null) => void,
 ) {
   const title = requireElement('[data-testid="title-screen"]');
   const summary = requireElement('[data-testid="summary-screen"]');
@@ -113,6 +121,49 @@ export function createRunMenu(
   requireElement('[data-testid="random-seed"]').addEventListener('click', () => startRun(randomSeed(enteredSeed())));
   restartButton.addEventListener('click', restartRun);
 
+  function updateShrine(shrine: ShrineState): void {
+    const brighten = roomExits.querySelector<HTMLButtonElement>('[data-testid="shrine-brighten"]');
+    if (!brighten) return;
+    brighten.disabled = !canBrighten(shrine);
+    const resolved = isShrineResolved(shrine);
+    for (const offer of roomExits.querySelectorAll<HTMLButtonElement>('[data-testid="shrine-relic"]')) {
+      offer.disabled = resolved;
+    }
+    const status = roomExits.querySelector<HTMLElement>('.placeholder-shrine-status');
+    if (status) status.hidden = !resolved;
+  }
+
+  function shrineChoices(shrine: ShrineState): HTMLElement {
+    const group = document.createElement('div');
+    group.className = 'placeholder-shrine-choices';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', PLACEHOLDER_SHRINE_COPY.group);
+
+    const brighten = document.createElement('button');
+    brighten.type = 'button';
+    brighten.dataset.testid = 'shrine-brighten';
+    brighten.textContent = PLACEHOLDER_SHRINE_COPY.brighten;
+    brighten.addEventListener('click', () => chooseShrine(shrine, null));
+    group.append(brighten);
+
+    for (const id of shrine.offers) {
+      const offer = document.createElement('button');
+      offer.type = 'button';
+      offer.dataset.testid = 'shrine-relic';
+      offer.dataset.relicId = id;
+      offer.textContent = PLACEHOLDER_SHRINE_COPY.relic(id);
+      offer.addEventListener('click', () => chooseShrine(shrine, id));
+      group.append(offer);
+    }
+
+    const status = document.createElement('span');
+    status.className = 'placeholder-shrine-status';
+    status.textContent = PLACEHOLDER_SHRINE_COPY.resolved;
+    status.hidden = true;
+    group.append(status);
+    return group;
+  }
+
   return {
     enteredSeed,
     hide() {
@@ -120,7 +171,7 @@ export function createRunMenu(
       summary.hidden = true;
       delete summary.dataset.runOutcome;
     },
-    showRoom(floorNumber: number, room: Room) {
+    showRoom(floorNumber: number, room: Room, shrine: ShrineState | null) {
       const label = document.createElement('span');
       label.textContent = `Floor ${floorNumber} · ${room.type}`;
       const exits = room.exits.length > 0 ? room.exits : [null];
@@ -132,8 +183,13 @@ export function createRunMenu(
         return button;
       });
       roomExits.replaceChildren(label, ...buttons);
+      if (shrine) {
+        roomExits.append(shrineChoices(shrine));
+        updateShrine(shrine);
+      }
       roomExits.hidden = false;
     },
+    updateShrine,
     hideRoom() {
       roomExits.hidden = true;
     },
