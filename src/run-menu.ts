@@ -165,7 +165,22 @@ export function createRunMenu(
 
   function defaultControl(panel: HTMLElement, controls: HTMLElement[]): HTMLElement | undefined {
     if (panel === title) return controls.find(control => control.dataset.testid === 'random-seed');
+    if (panel === roomExits) {
+      // Enabled cards are the first choice; once resolved, prefer Leave
+      // shrine over other actions (such as pouring a reservoir).
+      return controls.find(control => control.closest('.shrine-cards')) ??
+        controls.find(control => control.hasAttribute('data-shrine-leave')) ?? controls[0];
+    }
     return controls[0];
+  }
+
+  function focusActiveControl(): HTMLElement | undefined {
+    const panel = activePanel();
+    if (!panel) return;
+    const controls = enabledControls(panel);
+    const control = controls.find(control => control === document.activeElement) ?? defaultControl(panel, controls);
+    if (control && control !== document.activeElement) control.focus();
+    return control;
   }
 
   function navigate(navX: number, navY: number): void {
@@ -198,10 +213,7 @@ export function createRunMenu(
   }
 
   function confirm(): void {
-    const panel = activePanel();
-    if (!panel) return;
-    const controls = enabledControls(panel);
-    const control = controls.find(control => control === document.activeElement) ?? defaultControl(panel, controls);
+    const control = focusActiveControl();
     // The seed field is typing-only. A activates buttons, never a text input.
     if (control instanceof HTMLButtonElement) control.click();
   }
@@ -336,6 +348,7 @@ export function createRunMenu(
   return {
     startRandomRun,
     activePanel,
+    focusActiveControl,
     navigate,
     confirm,
     hide() {

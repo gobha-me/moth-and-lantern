@@ -126,6 +126,7 @@ const openedShrines = new Map<string, ShrineState>();
 const heldKeys = new Set<string>();
 let previousPad: Gamepad | null = null;
 let padMove = { moveX: 0, moveY: 0 };
+let padSuppressed = false;
 let menuNavigation: MenuNavigationState | null = null;
 let previousPanel: HTMLElement | null = null;
 let lastDevice: 'keyboard' | 'gamepad' | null = null;
@@ -168,6 +169,8 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
   shrine.oil = oilBefore;
   const accepted = relicId === null ? brighten(shrine, capBefore) : takeRelic(shrine, relicId, runState.relics);
   if (accepted) {
+    // Resolving a choice changes what A confirms from a card to Leave shrine.
+    latchPadActions();
     shrineChoices.set(roomId, shrineChoiceRecord(roomId, oilBefore, capBefore, relicId));
     if (shrine.relicId !== null) runState.relics.push(shrine.relicId);
     // Run the atomic shrine award through the live cap, including when the
@@ -177,15 +180,18 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
     canvas.focus();
   }
   menu.updateShrine(shrine, player, shrineChoices.get(runState.location.room.id));
+  if (lastDevice === 'gamepad') menu.focusActiveControl();
 }
 
 function pourReservoir(): void {
   if (runState.phase !== 'playing' || runState.location.kind !== 'room' || fadeRemaining > 0) return;
   const { room, shrine } = runState.location;
   if (!shrine || !pourReservoirAtShrine(player, room)) return;
+  latchPadActions();
   shrine.oil = player.oil;
   menu.updateShrine(shrine, player, shrineChoices.get(room.id));
   canvas.focus();
+  if (lastDevice === 'gamepad') menu.focusActiveControl();
 }
 
 function syncShrineOil(location: RoomLocation): void {
@@ -193,6 +199,7 @@ function syncShrineOil(location: RoomLocation): void {
   if (shrine && shrine.oil !== player.oil) {
     shrine.oil = player.oil;
     menu.updateShrine(shrine, player, shrineChoices.get(location.room.id));
+    if (lastDevice === 'gamepad') menu.focusActiveControl();
   }
 }
 
@@ -202,7 +209,48 @@ function clearGameInput(): void {
   swingRequested = false;
 }
 
+function currentPad(): Gamepad | null {
+  return Array.from(navigator.getGamepads?.() ?? []).find(isStandardGamepad) ?? null;
+}
+
+// Sample at the actual screen change, including changes between frames caused
+// by keyboard or pointer input. Each held button must be released to rearm.
+function latchPadActions(pad = currentPad()): void {
+  previousPad = pad ? snapshotGamepad(pad) : null;
+  padMove = { moveX: 0, moveY: 0 };
+  menuNavigation = null;
+}
+
+function suspendGameInput(): void {
+  clearGameInput();
+  latchPadActions();
+  padSuppressed = true;
+}
+
+function rearmNeutralPad(): void {
+  if (!padSuppressed || document.hidden) return;
+  const pad = currentPad();
+  if (!pad || !hasGamepadActivity(pad, null)) {
+    latchPadActions(pad);
+    padSuppressed = false;
+  }
+}
+
+function resetPadLifecycle(event: GamepadEvent): void {
+  const pad = currentPad();
+  // Ignore lifecycle changes for unrelated slots (including nonstandard pads).
+  if (event.gamepad && event.gamepad.index !== pad?.index &&
+      event.gamepad.index !== previousPad?.index) return;
+  latchPadActions(pad);
+  dashRequested = false;
+  swingRequested = false;
+  // A reconnect may occur at the same index/id between polls. Treat the
+  // connection's initial sample as a new baseline, not as fresh presses.
+  padSuppressed = document.hidden || (pad !== null && hasGamepadActivity(pad, null));
+}
+
 function startRun(seed: string): void {
+  latchPadActions();
   const world = generateRun(seed);
   shrineChoices.clear();
   openedShrines.clear();
@@ -255,18 +303,24 @@ function requestFlare(): void {
 
 function pollGamepad(nowMs: number): void {
   // Poll all slots even on the title and when no controller is connected.
-  const pad = Array.from(navigator.getGamepads?.() ?? []).find(isStandardGamepad) ?? null;
+  const pad = currentPad();
   const prior = pad && previousPad?.index === pad.index && previousPad.id === pad.id ? previousPad : null;
   const input = readGamepad(pad, prior);
-  if (pad && hasGamepadActivity(pad, prior)) setLastDevice('gamepad');
-  // Preserve the detached button history across screen transitions: a held
-  // button cannot generate a new confirm or dash until released.
   previousPad = pad ? snapshotGamepad(pad) : null;
   padMove = { moveX: 0, moveY: 0 };
+
+  // Polling must not repopulate held movement or actions following focus
+  // loss; wait for an observed neutral sample before accepting new input.
+  if (document.hidden || padSuppressed) {
+    padSuppressed = document.hidden || (pad !== null && hasGamepadActivity(pad, null));
+    return;
+  }
+  if (pad && hasGamepadActivity(pad, prior)) setLastDevice('gamepad');
 
   const panel = menu.activePanel();
   if (panel !== previousPanel) menuNavigation = null;
   previousPanel = panel;
+  if (panel && lastDevice === 'gamepad') menu.focusActiveControl();
   if (runState.phase === 'playing' && !panel) padMove = input;
   if (runState.phase === 'dying' || fadeRemaining > 0) return;
   if (panel) {
@@ -286,6 +340,7 @@ function pollGamepad(nowMs: number): void {
 
 function beginRoomTransition(): void {
   // Swap immediately under a fading overlay, then arm grace on fade completion.
+  latchPadActions();
   player.x = PLACEHOLDER_ROOM_ENTRY.x;
   player.y = PLACEHOLDER_ROOM_ENTRY.y;
   player.facingX = 1;
@@ -325,17 +380,17 @@ function takeRoomExit(exitId: string | null): Warden | null {
   }
 
   runState.location = createRoomLocation(destination.floorIndex, destination.room);
-  if (runState.location.shrine) padMove = { moveX: 0, moveY: 0 };
   menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine, player,
     shrineChoices.get(destination.room.id));
   canvas.focus();
+  if (lastDevice === 'gamepad') menu.focusActiveControl();
   return null;
 }
 
 window.addEventListener('click', (event) => {
   if (event.isTrusted && event.target instanceof Element &&
       event.target.closest('#ui-layer button, #ui-layer input')) setLastDevice('keyboard');
-});
+}, { capture: true });
 window.addEventListener('keydown', (event) => {
   setLastDevice('keyboard');
   if (event.defaultPrevented || event.isComposing) return;
@@ -375,7 +430,14 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyE') requestFlare();
 });
 window.addEventListener('keyup', (event) => heldKeys.delete(event.code));
-window.addEventListener('blur', clearGameInput);
+window.addEventListener('blur', suspendGameInput);
+window.addEventListener('focus', rearmNeutralPad);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) suspendGameInput();
+  else rearmNeutralPad();
+});
+window.addEventListener('gamepadconnected', resetPadLifecycle);
+window.addEventListener('gamepaddisconnected', resetPadLifecycle);
 
 canvas.width = NATIVE_WIDTH;
 canvas.height = NATIVE_HEIGHT;
@@ -526,6 +588,7 @@ function updateRunFlow(nowMs: number): void {
       const result: RunSummary = { seed: world.seed, floorsCleared: cleared, relics, elapsedMs };
       recordBestRun({ floorReached, elapsedMs });
       clearGameInput();
+      latchPadActions();
       swingFlash = undefined;
       menu.hideRoom();
       if (outcome === 'won') {
@@ -539,6 +602,7 @@ function updateRunFlow(nowMs: number): void {
 
   if (runState.phase === 'dying' && nowMs - runState.endedAt >= PLACEHOLDER_DEATH_ANIMATION_MS) {
     const { world, result } = runState;
+    latchPadActions();
     runState = { phase: 'summary', world };
     menu.showSummary(result, 'lost');
   }

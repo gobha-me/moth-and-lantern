@@ -606,3 +606,199 @@ test('plain production bundle: cold pad start, stick/D-pad movement, no __ml and
     await rm(outDir, { recursive: true, force: true });
   }
 });
+
+// Fix-round regressions: inject changes while the clock is stopped so that
+// transitions/events occur before requestAnimationFrame can sample the pad.
+test('keyboard title start latches all unsampled held pad one-shots', async ({ page }) => {
+  await load(page);
+  for (const index of [BUTTON.A, BUTTON.X, BUTTON.Y, BUTTON.RB, BUTTON.LT, BUTTON.RT]) {
+    await button(page, index, 1);
+  }
+  await page.keyboard.press('Enter');
+  await emptyRoom(page);
+  expect((await player(page)).x).toBe(40);
+  await noAction(page, 250);
+  expect.soft((await player(page)).x).toBe(40);
+  expect.soft(await swing(page)).toBe(0);
+  expect.soft(await oil(page)).toBe(OIL);
+
+  for (const index of [BUTTON.A, BUTTON.X, BUTTON.Y, BUTTON.RB, BUTTON.LT, BUTTON.RT]) {
+    await button(page, index, 0);
+  }
+  await page.clock.runFor(TAP);
+  await tap(page, BUTTON.RB);
+  expect(await oil(page)).toBe(OIL - 8);
+  await tap(page, BUTTON.X);
+  expect(await swing(page)).toBe(1);
+  const before = await player(page);
+  await tap(page, BUTTON.A);
+  expect(distance(await player(page), before)).toBeGreaterThan(5);
+});
+
+for (const loss of ['blur', 'hidden'] as const) {
+  test(`pad remains suppressed after ${loss} until released; fresh inputs work`, async ({ page }) => {
+    await load(page);
+    await startKeyboard(page);
+    await stick(page, 1, 0);
+    await page.clock.runFor(200);
+    const before = await player(page);
+    expect(before.x).toBeGreaterThan(40);
+    await button(page, BUTTON.A, 1);
+    await button(page, BUTTON.X, 1);
+    await button(page, BUTTON.RB, 1);
+    await page.evaluate(loss => {
+      if (loss === 'blur') window.dispatchEvent(new Event('blur'));
+      else {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    }, loss);
+    await noAction(page, 200);
+
+    // Returning focus while the controls are still held must not rearm them.
+    await page.evaluate(loss => {
+      if (loss === 'blur') window.dispatchEvent(new Event('focus'));
+      else {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    }, loss);
+    await noAction(page, 200);
+    await stick(page, 0, 0);
+    for (const index of [BUTTON.A, BUTTON.X, BUTTON.RB]) await button(page, index, 0);
+    await page.clock.runFor(TAP);
+    const rearmed = await player(page);
+    await stickHold(page, 1, 0, 200);
+    expect((await player(page)).x - rearmed.x).toBeGreaterThan(10);
+    const beforeSwing = await swing(page);
+    const beforeOil = await oil(page);
+    await tap(page, BUTTON.X);
+    expect(await swing(page)).toBe(beforeSwing + 1);
+    await tap(page, BUTTON.RB);
+    expect(await oil(page)).toBe(beforeOil - 8);
+  });
+}
+
+async function expectOutlined(control: Locator) {
+  await expect(control).toBeFocused({ timeout: 500 });
+  expect(await control.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
+}
+
+test('gamepad title establishes visible primary focus even on inert B', async ({ page }) => {
+  await load(page);
+  await expect(page.getByTestId('random-seed')).not.toBeFocused();
+  await tap(page, BUTTON.B);
+  await expectOutlined(page.getByTestId('random-seed'));
+  await tap(page, BUTTON.A);
+  await expect(page.getByTestId('title-screen')).toBeHidden();
+});
+
+test('gamepad shrine establishes visible card focus, then Leave shrine focus after choosing', async ({ page }) => {
+  await load(page);
+  await startPad(page);
+  const exit = await debugToShrineApproach(page);
+  await exit.evaluate((el: HTMLButtonElement) => el.click());
+  await finishRoomFade(page);
+  const first = page.getByTestId('shrine-brighten');
+  await expectOutlined(first);
+  await tap(page, BUTTON.A);
+  expect(await page.evaluate(() => window.__ml!.getShrineChoiceLog())).toHaveLength(1);
+  await expectOutlined(page.getByRole('button', { name: 'Leave shrine' }));
+  await tap(page, BUTTON.A);
+  await finishRoomFade(page);
+  expect((await room(page)).floorIndex).toBe(1);
+  await killWithPad(page);
+  await expectOutlined(page.getByTestId('restart-run'));
+});
+
+test('same-slot pad lifecycle resets history but latches inputs held at reconnection', async ({ page }) => {
+  await load(page);
+  await startKeyboard(page);
+  await page.evaluate(a => {
+    const pad = (window as TestWindow).c2Pad;
+    pad.disconnect();
+    Object.assign(pad.buttons[a], { value: 1, pressed: true, touched: true });
+    // No frame observes the unplugged slot or the held A until reconnect.
+    pad.connect();
+  }, BUTTON.A);
+  await noAction(page, 250);
+  await button(page, BUTTON.A, 0);
+  await page.clock.runFor(TAP);
+  const before = await player(page);
+  await tap(page, BUTTON.A);
+  expect(distance(await player(page), before)).toBeGreaterThan(5);
+
+  // X was held in the old device's last sample. A new neutral connection
+  // must accept a fresh X pressed before the first poll of the new device.
+  await button(page, BUTTON.X, 1);
+  await page.clock.runFor(TAP);
+  const beforeSwing = await swing(page);
+  await page.evaluate(x => {
+    const pad = (window as TestWindow).c2Pad;
+    pad.disconnect();
+    Object.assign(pad.buttons[x], { value: 0, pressed: false, touched: false });
+    pad.connect();
+    Object.assign(pad.buttons[x], { value: 1, pressed: true, touched: true });
+  }, BUTTON.X);
+  await page.clock.runFor(TAP);
+  expect(await swing(page)).toBe(beforeSwing + 1);
+});
+
+test('unsampled pad A cannot carry through a keyboard shrine choice or leave', async ({ page }) => {
+  await load(page);
+  await startKeyboard(page);
+  const exit = await debugToShrineApproach(page);
+  // Hold A before the opening transition without letting a poll see it.
+  await button(page, BUTTON.A, 1);
+  await exit.evaluate((el: HTMLButtonElement) => el.click());
+  await finishRoomFade(page);
+  await page.clock.runFor(250);
+  expect(await page.evaluate(() => window.__ml!.getShrineChoiceLog())).toEqual([]);
+  await button(page, BUTTON.A, 0);
+  await page.clock.runFor(TAP);
+
+  const first = page.getByTestId('shrine-brighten');
+  await first.focus();
+  await button(page, BUTTON.A, 1);
+  await page.keyboard.press('Enter');
+  await page.clock.runFor(300);
+  expect(await page.evaluate(() => window.__ml!.getShrineChoiceLog())).toHaveLength(1);
+  expect((await room(page)).floorIndex).toBe(0);
+  await expect(page.locator('#game-canvas')).toBeFocused();
+  await button(page, BUTTON.A, 0);
+  await page.clock.runFor(TAP);
+  const leave = page.getByRole('button', { name: 'Leave shrine' });
+  await leave.focus();
+  await button(page, BUTTON.A, 1);
+  await page.keyboard.press('Enter');
+  await finishRoomFade(page);
+  await emptyRoom(page);
+  expect((await room(page)).floorIndex).toBe(1);
+  await noAction(page, 250);
+  expect((await player(page)).x).toBe(40);
+  await button(page, BUTTON.A, 0);
+  await page.clock.runFor(TAP);
+  await tap(page, BUTTON.A);
+  expect((await player(page)).x).toBeGreaterThan(45);
+});
+
+test('keyboard summary restart latches unsampled A and X until released', async ({ page }) => {
+  await load(page);
+  await startKeyboard(page);
+  await killWithPad(page);
+  const originalSeed = await seed(page);
+  await button(page, BUTTON.A, 1);
+  await button(page, BUTTON.X, 1);
+  await page.keyboard.press('Enter');
+  expect(await seed(page)).not.toBe(originalSeed);
+  await emptyRoom(page);
+  expect((await player(page)).x).toBe(40);
+  await noAction(page, 250);
+  await button(page, BUTTON.A, 0);
+  await button(page, BUTTON.X, 0);
+  await page.clock.runFor(TAP);
+  await tap(page, BUTTON.X);
+  expect(await swing(page)).toBe(1);
+  await tap(page, BUTTON.A);
+  expect((await player(page)).x).toBeGreaterThan(45);
+});
