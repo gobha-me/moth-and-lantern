@@ -113,6 +113,7 @@ function requireElement<T extends HTMLElement>(selector: string): T {
 export function createRunMenu(
   startRun: (seed: string) => void,
   restartRun: () => void,
+  replaySeed: () => void,
   takeRoomExit: (exitId: string | null) => void,
   chooseShrine: (shrine: ShrineState, relicId: string | null) => void,
   pourReservoir: () => void,
@@ -148,6 +149,62 @@ export function createRunMenu(
   });
   requireElement('[data-testid="random-seed"]').addEventListener('click', startRandomRun);
   restartButton.addEventListener('click', restartRun);
+  requireElement('[data-testid="replay-seed"]').addEventListener('click', replaySeed);
+
+  function activePanel(): HTMLElement | null {
+    if (!title.hidden) return title;
+    if (!summary.hidden) return summary;
+    if (!roomExits.hidden && roomExits.querySelector('.shrine-panel')) return roomExits;
+    return null;
+  }
+
+  function enabledControls(panel: HTMLElement): HTMLElement[] {
+    return [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')]
+      .filter(control => !control.closest('[hidden]'));
+  }
+
+  function defaultControl(panel: HTMLElement, controls: HTMLElement[]): HTMLElement | undefined {
+    if (panel === title) return controls.find(control => control.dataset.testid === 'random-seed');
+    return controls[0];
+  }
+
+  function navigate(navX: number, navY: number): void {
+    const panel = activePanel();
+    if (!panel) return;
+    const controls = enabledControls(panel);
+    const focused = controls.find(control => control === document.activeElement);
+    const current = focused ?? defaultControl(panel, controls);
+    if (!current) return;
+    let row = controls;
+    let direction = navX || navY;
+    if (panel === roomExits) {
+      // Keep horizontal movement within the shrine card row, even at its edges.
+      const cards = controls.filter(control => control.closest('.shrine-cards'));
+      const other = controls.filter(control => !control.closest('.shrine-cards'));
+      const inCards = cards.includes(current);
+      if (navY > 0 && inCards && other.length) {
+        other[0].focus();
+        return;
+      }
+      if (navY < 0 && !inCards && cards.length && other[0] === current) {
+        cards[0].focus();
+        return;
+      }
+      row = inCards ? cards : other;
+      direction = inCards ? navX : navX || navY;
+    }
+    const index = row.indexOf(current);
+    (row[Math.max(0, Math.min(row.length - 1, index + direction))] ?? current).focus();
+  }
+
+  function confirm(): void {
+    const panel = activePanel();
+    if (!panel) return;
+    const controls = enabledControls(panel);
+    const control = controls.find(control => control === document.activeElement) ?? defaultControl(panel, controls);
+    // The seed field is typing-only. A activates buttons, never a text input.
+    if (control instanceof HTMLButtonElement) control.click();
+  }
 
   function updateShrine(shrine: ShrineState, player: Player, choice?: ShrineChoiceRecord): void {
     const held = player.relics ?? [];
@@ -278,6 +335,9 @@ export function createRunMenu(
 
   return {
     startRandomRun,
+    activePanel,
+    navigate,
+    confirm,
     hide() {
       title.hidden = true;
       summary.hidden = true;
