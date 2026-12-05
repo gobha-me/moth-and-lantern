@@ -1,6 +1,7 @@
 import { applyOilEvent, changeOil } from './combat';
 import type { SporeCloud } from './flare';
-import { lightRadiusForOil } from './lighting';
+import { effectiveLightRadius } from './lighting';
+import { allowsChase, allowsPollenAttraction } from './relics';
 import type { Player } from './player';
 import type { EnemyKind } from './run';
 
@@ -115,7 +116,7 @@ function stepLurewing(player: Player, enemy: Enemy, dt: number): void {
 
   if (enemy.lurewingPhase === 'diving') {
     moveTowardPlayer(player, enemy, LUREWING_TUNING.diveSpeed * dt);
-  } else if (Math.hypot(player.x - enemy.x, player.y - enemy.y) <= lightRadiusForOil(player.oil)) {
+  } else if (Math.hypot(player.x - enemy.x, player.y - enemy.y) <= effectiveLightRadius(player.oil, player.relics ?? [])) {
     enemy.lurewingPhase = 'waking';
     enemy.telegraph = { kind: 'wake', remaining: LUREWING_TUNING.windupSeconds };
   }
@@ -172,6 +173,8 @@ function stepLivingEnemy(player: Player, enemy: Enemy, dt: number): void {
   }
 
   const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+  // Placeholder Nightcloak pursuit: no new movement or windup while hidden;
+  // an existing lunge still resolves normally (including its range check).
   if (enemy.telegraph?.kind === 'lunge') {
     enemy.telegraph.remaining = Math.max(0, enemy.telegraph.remaining - activeTime);
     if (enemy.telegraph.remaining === 0) {
@@ -180,6 +183,8 @@ function stepLivingEnemy(player: Player, enemy: Enemy, dt: number): void {
     }
     return;
   }
+
+  if (!allowsChase(player.relics ?? [], enemy.kind, distance, effectiveLightRadius(player.oil, player.relics ?? []))) return;
 
   const isStinger = enemy.kind === 'stinger';
   if (!isStinger || distance > STINGER_TUNING.meleeRadius) {
@@ -251,10 +256,13 @@ export function stepSporeClouds(player: Player, clouds: SporeCloud[], dt: number
 export function collectPollen(player: Player, pollen: PollenMote[]): void {
   if (player.runEnded) return;
 
-  const radius = lightRadiusForOil(player.oil);
+  const radius = effectiveLightRadius(player.oil, player.relics ?? []);
   for (let index = pollen.length - 1; index >= 0; index -= 1) {
     const mote = pollen[index];
-    if (Math.hypot(player.x - mote.x, player.y - mote.y) <= radius) {
+    const distance = Math.hypot(player.x - mote.x, player.y - mote.y);
+    // Baseline collection already requires being inside the lantern radius.
+    // Nightcloak adds a gate rather than introducing outside-radius flight.
+    if (distance <= radius && allowsPollenAttraction(player.relics ?? [], distance, radius)) {
       applyOilEvent(player, 'pollen');
       pollen.splice(index, 1);
     }

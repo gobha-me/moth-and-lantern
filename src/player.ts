@@ -8,6 +8,8 @@ export interface Player {
   x: number;
   y: number;
   oil: number;
+  // Live runs share this inventory with the run state; standalone players need no relics.
+  relics?: readonly string[];
   runEnded: boolean;
   facingX: number;
   facingY: number;

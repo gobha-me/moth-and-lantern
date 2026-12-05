@@ -1,11 +1,11 @@
 import { createArena, findArenaExit, flareArena, resolveRoomExit, stepArena, swingArena, type Arena } from './arena';
 import { changeOil, SWING_ARC } from './combat';
-import { SPORELING_TUNING } from './enemies';
+import { createEnemy, SPORELING_TUNING, type PollenMote } from './enemies';
 import { flare } from './flare';
 import { readKeyboard } from './input';
 import { createLightingMask } from './lighting';
 import { createPlayer, stepPlayer, type Player } from './player';
-import { generateRun, type Room, type Run } from './run';
+import { generateRun, type EnemyKind, type Room, type Run } from './run';
 import { createRunMenu, randomSeed, recordBestRun, recordRunStart, type RunSummary } from './run-menu';
 import { brighten, createShrine, isShrineResolved, takeRelic, type ShrineState } from './shrine';
 import {
@@ -45,6 +45,11 @@ declare global {
   interface Window {
     __ml?: {
       getOil(): number;
+      getLightRadius(): number;
+      arrangeRelicTestEncounter(fixture: {
+        enemies: { kind: EnemyKind; x: number; y: number; health?: number }[];
+        pollen: PollenMote[];
+      }): void;
       getRun(): Run | null;
       getRelics(): readonly string[];
       getArenaState(): ArenaSnapshot;
@@ -85,6 +90,7 @@ let runState: RunState = { phase: 'title' };
 const heldKeys = new Set<string>();
 let dashRequested = false;
 let swingRequested = false;
+let lastLightRadius = 0;
 let swingFlash: { x: number; y: number; angle: number; remaining: number } | undefined;
 
 const menu = createRunMenu(startRun, restartRun, takeRoomExit, chooseShrine);
@@ -104,8 +110,11 @@ function chooseShrine(shrine: ShrineState, relicId: string | null): void {
   shrine.oil = player.oil;
   const accepted = relicId === null ? brighten(shrine) : takeRelic(shrine, relicId);
   if (accepted) {
-    changeOil(player, shrine.oil - player.oil);
     if (shrine.relicId !== null) runState.relics.push(shrine.relicId);
+    // Run the atomic shrine award through the live cap, including when the
+    // newly acquired relic lowers the cap below the player's arrival oil.
+    changeOil(player, shrine.oil - player.oil);
+    shrine.oil = player.oil;
     canvas.focus();
   }
   menu.updateShrine(shrine);
@@ -128,15 +137,17 @@ function clearGameInput(): void {
 function startRun(seed: string): void {
   const world = generateRun(seed);
   player = createPlayer(PLACEHOLDER_ROOM_ENTRY.x, PLACEHOLDER_ROOM_ENTRY.y);
+  const relics: string[] = [];
+  player.relics = relics;
   clearGameInput();
   swingFlash = undefined;
   const floor = world.floors[0];
   const room = floor.rooms.find((candidate) => candidate.id === floor.startRoomId)!;
   const location = createRoomLocation(0, room);
-  runState = { phase: 'playing', world, startedAt: performance.now(), location, relics: [] };
+  runState = { phase: 'playing', world, startedAt: performance.now(), location, relics };
   recordRunStart(world.seed);
   menu.hide();
-  menu.showRoom(1, room, location.shrine);
+  menu.showRoom(1, room, location.shrine, relics);
   canvas.focus();
 }
 
@@ -178,7 +189,7 @@ function takeRoomExit(exitId: string | null): Warden | null {
   dashRequested = false;
   swingRequested = false;
   swingFlash = undefined;
-  menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine);
+  menu.showRoom(destination.floorIndex + 1, destination.room, runState.location.shrine, runState.relics);
   canvas.focus();
   return null;
 }
@@ -231,6 +242,19 @@ const applyLighting = createLightingMask(context);
 if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === '1') {
   window.__ml = {
     getOil: () => player.oil,
+    getLightRadius: () => lastLightRadius,
+    arrangeRelicTestEncounter(fixture) {
+      if (runState.phase !== 'playing' || runState.location.kind !== 'room' ||
+          runState.location.room.type === 'shrine' || player.runEnded) return;
+      const { arena } = runState.location;
+      arena.enemies = fixture.enemies.map(({ kind, x, y, health }) => {
+        const enemy = createEnemy(kind, x, y);
+        if (health !== undefined) enemy.health = health;
+        return enemy;
+      });
+      arena.pollen = fixture.pollen.map(({ x, y }) => ({ x, y }));
+      arena.sporeClouds = [];
+    },
     getRun: () => runState.phase === 'title' ? null : runState.world,
     getRelics: () => runState.phase === 'playing' ? [...runState.relics] : [],
     getArenaState() {
@@ -448,7 +472,7 @@ function render(nowMs: number): void {
     context.globalAlpha = 1;
   }
 
-  applyLighting(player.oil, x, y);
+  lastLightRadius = applyLighting(player.oil, x, y, player.relics);
   if (warden) {
     context.font = '10px sans-serif';
     context.fillStyle = '#f1e7d6';
@@ -457,10 +481,11 @@ function render(nowMs: number): void {
   }
 }
 
-let previousTime = 0;
+// Include elapsed time before the first animation frame in fixed-step updates.
+let previousTime = performance.now();
 let accumulator = 0;
 function frame(nowMs: number): void {
-  const elapsed = previousTime === 0 ? 0 : Math.min((nowMs - previousTime) / 1000, 0.25);
+  const elapsed = Math.max(0, Math.min((nowMs - previousTime) / 1000, 0.25));
   previousTime = nowMs;
   accumulator += elapsed;
   while (accumulator >= FIXED_DT) {
