@@ -1,6 +1,9 @@
+import type { Room } from './run';
+
 const PLACEHOLDER_STORAGE_KEY = 'moth-and-lantern.run-history.v1';
 const PLACEHOLDER_NO_RECORD = '—';
 const PLACEHOLDER_NO_RELICS = 'None';
+const PLACEHOLDER_VICTORY_TITLE = 'Run complete';
 
 export interface RunSummary {
   seed: string;
@@ -78,9 +81,16 @@ function requireElement<T extends HTMLElement>(selector: string): T {
   return element;
 }
 
-export function createRunMenu(startRun: (seed: string) => void, restartRun: () => void) {
+export function createRunMenu(
+  startRun: (seed: string) => void,
+  restartRun: () => void,
+  takeRoomExit: (exitId: string | null) => void,
+) {
   const title = requireElement('[data-testid="title-screen"]');
   const summary = requireElement('[data-testid="summary-screen"]');
+  const summaryTitle = requireElement('#summary-title');
+  const deathTitle = summaryTitle.textContent;
+  const roomExits = requireElement('#room-exits');
   const seedInput = requireElement<HTMLInputElement>('[data-testid="seed-input"]');
   const restartButton = requireElement<HTMLButtonElement>('[data-testid="restart-run"]');
   const initialSeed = randomSeed();
@@ -108,8 +118,28 @@ export function createRunMenu(startRun: (seed: string) => void, restartRun: () =
     hide() {
       title.hidden = true;
       summary.hidden = true;
+      delete summary.dataset.runOutcome;
     },
-    showSummary(result: RunSummary) {
+    showRoom(floorNumber: number, room: Room) {
+      const label = document.createElement('span');
+      label.textContent = `Floor ${floorNumber} · ${room.type}`;
+      const exits = room.exits.length > 0 ? room.exits : [null];
+      const buttons = exits.map((exitId, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = room.type === 'shrine' ? 'Leave shrine' : `Exit ${index + 1}`;
+        button.addEventListener('click', () => takeRoomExit(exitId));
+        return button;
+      });
+      roomExits.replaceChildren(label, ...buttons);
+      roomExits.hidden = false;
+    },
+    hideRoom() {
+      roomExits.hidden = true;
+    },
+    showSummary(result: RunSummary, outcome: 'won' | 'lost') {
+      summary.dataset.runOutcome = outcome;
+      summaryTitle.textContent = outcome === 'won' ? PLACEHOLDER_VICTORY_TITLE : deathTitle;
       requireElement('[data-testid="summary-seed"]').textContent = result.seed;
       requireElement('[data-testid="summary-floors"]').textContent = String(result.floorsCleared);
       requireElement('[data-testid="summary-relics"]').textContent = result.relics.join(', ') || PLACEHOLDER_NO_RELICS;

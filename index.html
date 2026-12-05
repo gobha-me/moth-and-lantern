@@ -14,6 +14,21 @@
       #game-shell { position: relative; display: grid; place-items: center; width: 100vw; height: 100vh; }
       canvas { display: block; image-rendering: pixelated; }
       #ui-layer { position: absolute; inset: 0; pointer-events: none; }
+      #room-exits {
+        position: absolute;
+        top: 0.75rem;
+        left: 0.75rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.5rem;
+        background: #191e2a;
+        color: #f1e7d6;
+        font: 0.875rem system-ui, sans-serif;
+        pointer-events: auto;
+      }
+      #room-exits button { font: inherit; cursor: pointer; }
       .run-screen {
         position: absolute;
         inset: 0;
@@ -71,6 +86,7 @@
     <main id="game-shell">
       <canvas id="game-canvas" width="320" height="180" aria-label="Game world" tabindex="-1"></canvas>
       <div id="ui-layer" aria-live="polite">
+        <nav id="room-exits" aria-label="Room exits" hidden></nav>
         <!-- Placeholder copy for the title and run summary. -->
         <section class="run-screen" data-testid="title-screen" aria-labelledby="game-title">
           <div class="run-panel">
